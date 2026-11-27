@@ -1,7 +1,7 @@
 # ---- file: modules/login/login_state.py ----
 from dataclasses import dataclass
 from typing import Optional
-from model.models import User
+from model.models_old import User
 
 @dataclass
 class LoginState:
