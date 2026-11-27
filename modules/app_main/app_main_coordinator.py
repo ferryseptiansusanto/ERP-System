@@ -5,6 +5,7 @@ from modules.app_main.app_main_state import AppMainState
 from modules.app_main.app_main_logic import AppMainLogic
 from modules.app_main.app_main_view import AppMainView
 
+from modules.login.login_coordinator import LoginCoordinator
 from modules.plugin_manager.plugin_coordinator import PluginCoordinator
 
 class AppMainCoordinator:
@@ -47,6 +48,7 @@ class AppMainCoordinator:
         # Contoh pendaftaran modul fungsional:
         #self.installed_modules.append(AccountingCoordinator(page=self.page))
         self.installed_modules.append(PluginCoordinator(page=self.page))
+        self.installed_modules.append(LoginCoordinator(page=self.page))
 
     def _get_module_view(self, index: int) -> ft.Control:
         """Mengembalikan view dari modul berdasarkan indeks navigasi aktif."""
