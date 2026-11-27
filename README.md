@@ -169,6 +169,10 @@ flet run --web main.py
 3. **Skema Terpusat:** Semua tabel baru didefinisikan di dalam `model/` agar hubungan relasi (*Foreign Key*) terjaga dan terdeteksi otomatis oleh Alembic.
 4. **Komunikasi Lintas Modul:** Gunakan `core/event_bus.py` untuk memicu proses antar-modul (contoh: konfirmasi pengiriman di modul *Sales* memicu pengurangan stok di *Inventory* dan jurnal HPP di *Accounting*).
 5. **Instalasi Modul**
+
+file .env 
+DATABASE_URL=postgresql+psycopg://postgres:password@host:5432/erp_db
+
 uv add flet sqlalchemy alembic "psycopg[binary]" pydantic python-dotenv passlib bcrypt openpyxl weasyprint
 uv run alembic init alembic
 uv run alembic revision --autogenerate -m "initial_erp_tables"
