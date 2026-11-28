@@ -1,7 +1,10 @@
-# ---- file: modules/login/login_state.py ----
+from __future__ import annotations
+
 from dataclasses import dataclass
 from typing import Optional
-from model.models_old import User
+
+from model.models import User
+
 
 @dataclass
 class LoginState:

@@ -48,7 +48,8 @@ class AuditMixin:
         nullable=False,
     )
     created_by_id: Mapped[Optional[int]] = mapped_column(
-        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+        ForeignKey("users.id", ondelete="SET NULL", use_alter=True),
+        nullable=True,
     )
 
 
@@ -99,7 +100,9 @@ class Role(AuditMixin, Base):
     description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
     # Relationships
-    users: Mapped[List["User"]] = relationship(back_populates="role")
+    users: Mapped[List["User"]] = relationship(
+        back_populates="role", foreign_keys="User.role_id"
+    )
     permissions: Mapped[List["RolePermission"]] = relationship(
         back_populates="role", cascade="all, delete-orphan"
     )
@@ -157,7 +160,9 @@ class User(Base):
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
 
-    role: Mapped[Optional["Role"]] = relationship(back_populates="users")
+    role: Mapped[Optional["Role"]] = relationship(
+        back_populates="users", foreign_keys="User.role_id"
+    )
 
 
 class DocumentSequence(Base):
@@ -222,6 +227,18 @@ class Company(AuditMixin, Base):
     warehouses: Mapped[List["Warehouse"]] = relationship(back_populates="company")
 
 
+class Warehouse(AuditMixin, Base):
+    __tablename__ = "warehouses"
+
+    code: Mapped[str] = mapped_column(String(20), unique=True, nullable=False)
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    company_id: Mapped[int] = mapped_column(
+        ForeignKey("companies.id", ondelete="RESTRICT"), nullable=False
+    )
+
+    company: Mapped["Company"] = relationship(back_populates="warehouses")
+
+
 class Partner(AuditMixin, Base):
     """Menyatukan data Customer dan Vendor dalam satu tabel terpusat."""
 
@@ -256,6 +273,26 @@ class UnitOfMeasure(AuditMixin, Base):
         Numeric(18, 6), default=Decimal("1.000000"), nullable=False
     )
 
+    products: Mapped[List["Product"]] = relationship(back_populates="uom")
+
+
+class ChartOfAccounts(AuditMixin, Base):
+    __tablename__ = "chart_of_accounts"
+
+    code: Mapped[str] = mapped_column(String(30), unique=True, nullable=False)
+    name: Mapped[str] = mapped_column(String(150), nullable=False)
+    account_type: Mapped[AccountType] = mapped_column(
+        Enum(AccountType), nullable=False
+    )
+    parent_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("chart_of_accounts.id", ondelete="RESTRICT"), nullable=True
+    )
+
+    parent: Mapped[Optional["ChartOfAccounts"]] = relationship(
+        remote_side="ChartOfAccounts.id", back_populates="children"
+    )
+    children: Mapped[List["ChartOfAccounts"]] = relationship(back_populates="parent")
+
 
 class ProductCategory(AuditMixin, Base):
     __tablename__ = "product_categories"
@@ -288,4 +325,552 @@ class Product(AuditMixin, Base):
     __tablename__ = "products"
 
     sku: Mapped[str] = mapped_column(
-        String(
+        String(50), unique=True, index=True, nullable=False
+    )
+    name: Mapped[str] = mapped_column(String(150), index=True, nullable=False)
+    description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    category_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("product_categories.id", ondelete="RESTRICT"), nullable=True
+    )
+    uom_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("uoms.id", ondelete="RESTRICT"), nullable=True
+    )
+    is_sellable: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    is_purchasable: Mapped[bool] = mapped_column(
+        Boolean, default=True, nullable=False
+    )
+    standard_cost: Mapped[Decimal] = mapped_column(
+        Numeric(18, 4), default=Decimal("0.0000"), nullable=False
+    )
+    sale_price: Mapped[Decimal] = mapped_column(
+        Numeric(18, 4), default=Decimal("0.0000"), nullable=False
+    )
+
+    category: Mapped[Optional["ProductCategory"]] = relationship(
+        back_populates="products"
+    )
+    uom: Mapped[Optional["UnitOfMeasure"]] = relationship(back_populates="products")
+
+
+# ==============================================================================
+# 3. INVENTORY MODULE (Stock Move, Stock Opname)
+# ==============================================================================
+
+
+class StockMove(AuditMixin, Base):
+    """Mutasi stok masuk/keluar/transfer/penyesuaian antar gudang."""
+
+    __tablename__ = "stock_moves"
+
+    code: Mapped[str] = mapped_column(String(30), unique=True, nullable=False)
+    move_type: Mapped[StockMoveType] = mapped_column(
+        Enum(StockMoveType), nullable=False
+    )
+    warehouse_id: Mapped[int] = mapped_column(
+        ForeignKey("warehouses.id", ondelete="RESTRICT"), nullable=False
+    )
+    destination_warehouse_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("warehouses.id", ondelete="RESTRICT"), nullable=True
+    )
+    reference: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    status: Mapped[DocumentStatus] = mapped_column(
+        Enum(DocumentStatus), default=DocumentStatus.DONE, nullable=False
+    )
+
+    warehouse: Mapped["Warehouse"] = relationship(
+        foreign_keys="StockMove.warehouse_id"
+    )
+    destination_warehouse: Mapped[Optional["Warehouse"]] = relationship(
+        foreign_keys="StockMove.destination_warehouse_id"
+    )
+    lines: Mapped[List["StockMoveLine"]] = relationship(
+        back_populates="stock_move", cascade="all, delete-orphan"
+    )
+
+
+class StockMoveLine(Base):
+    __tablename__ = "stock_move_lines"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    stock_move_id: Mapped[int] = mapped_column(
+        ForeignKey("stock_moves.id", ondelete="CASCADE"), nullable=False
+    )
+    product_id: Mapped[int] = mapped_column(
+        ForeignKey("products.id", ondelete="RESTRICT"), nullable=False
+    )
+    quantity: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
+
+    stock_move: Mapped["StockMove"] = relationship(back_populates="lines")
+    product: Mapped["Product"] = relationship()
+
+
+class StockOpname(AuditMixin, Base):
+    """Header stock opname (penyesuaian fisik persediaan)."""
+
+    __tablename__ = "stock_opnames"
+
+    code: Mapped[str] = mapped_column(String(30), unique=True, nullable=False)
+    warehouse_id: Mapped[int] = mapped_column(
+        ForeignKey("warehouses.id", ondelete="RESTRICT"), nullable=False
+    )
+    opname_date: Mapped[date] = mapped_column(Date, nullable=False)
+    status: Mapped[DocumentStatus] = mapped_column(
+        Enum(DocumentStatus), default=DocumentStatus.DRAFT, nullable=False
+    )
+    note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+    warehouse: Mapped["Warehouse"] = relationship()
+    lines: Mapped[List["StockOpnameLine"]] = relationship(
+        back_populates="stock_opname", cascade="all, delete-orphan"
+    )
+
+
+class StockOpnameLine(Base):
+    __tablename__ = "stock_opname_lines"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    stock_opname_id: Mapped[int] = mapped_column(
+        ForeignKey("stock_opnames.id", ondelete="CASCADE"), nullable=False
+    )
+    product_id: Mapped[int] = mapped_column(
+        ForeignKey("products.id", ondelete="RESTRICT"), nullable=False
+    )
+    system_quantity: Mapped[Decimal] = mapped_column(
+        Numeric(18, 4), default=Decimal("0"), nullable=False
+    )
+    actual_quantity: Mapped[Decimal] = mapped_column(
+        Numeric(18, 4), default=Decimal("0"), nullable=False
+    )
+
+    stock_opname: Mapped["StockOpname"] = relationship(back_populates="lines")
+    product: Mapped["Product"] = relationship()
+
+
+# ==============================================================================
+# 4. PURCHASING MODULE (PR, PO, Goods Receipt, Vendor Bill)
+# ==============================================================================
+
+
+class PurchaseRequest(AuditMixin, Base):
+    """Purchase Request (PR) — permintaan pembelian barang."""
+
+    __tablename__ = "purchase_requests"
+
+    code: Mapped[str] = mapped_column(String(30), unique=True, nullable=False)
+    request_date: Mapped[date] = mapped_column(Date, nullable=False)
+    warehouse_id: Mapped[int] = mapped_column(
+        ForeignKey("warehouses.id", ondelete="RESTRICT"), nullable=False
+    )
+    requested_by_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    status: Mapped[DocumentStatus] = mapped_column(
+        Enum(DocumentStatus), default=DocumentStatus.DRAFT, nullable=False
+    )
+    note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+    warehouse: Mapped["Warehouse"] = relationship()
+    requested_by: Mapped[Optional["User"]] = relationship(
+        foreign_keys="PurchaseRequest.requested_by_id"
+    )
+    lines: Mapped[List["PurchaseRequestLine"]] = relationship(
+        back_populates="purchase_request", cascade="all, delete-orphan"
+    )
+
+
+class PurchaseRequestLine(Base):
+    __tablename__ = "purchase_request_lines"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    purchase_request_id: Mapped[int] = mapped_column(
+        ForeignKey("purchase_requests.id", ondelete="CASCADE"), nullable=False
+    )
+    product_id: Mapped[int] = mapped_column(
+        ForeignKey("products.id", ondelete="RESTRICT"), nullable=False
+    )
+    quantity: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
+
+    purchase_request: Mapped["PurchaseRequest"] = relationship(
+        back_populates="lines"
+    )
+    product: Mapped["Product"] = relationship()
+
+
+class PurchaseOrder(AuditMixin, Base):
+    """Purchase Order (PO) — pesanan pembelian ke vendor."""
+
+    __tablename__ = "purchase_orders"
+
+    code: Mapped[str] = mapped_column(String(30), unique=True, nullable=False)
+    order_date: Mapped[date] = mapped_column(Date, nullable=False)
+    vendor_id: Mapped[int] = mapped_column(
+        ForeignKey("partners.id", ondelete="RESTRICT"), nullable=False
+    )
+    warehouse_id: Mapped[int] = mapped_column(
+        ForeignKey("warehouses.id", ondelete="RESTRICT"), nullable=False
+    )
+    purchase_request_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("purchase_requests.id", ondelete="SET NULL"), nullable=True
+    )
+    status: Mapped[DocumentStatus] = mapped_column(
+        Enum(DocumentStatus), default=DocumentStatus.DRAFT, nullable=False
+    )
+    note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+    vendor: Mapped["Partner"] = relationship(foreign_keys="PurchaseOrder.vendor_id")
+    warehouse: Mapped["Warehouse"] = relationship()
+    purchase_request: Mapped[Optional["PurchaseRequest"]] = relationship()
+    lines: Mapped[List["PurchaseOrderLine"]] = relationship(
+        back_populates="purchase_order", cascade="all, delete-orphan"
+    )
+
+
+class PurchaseOrderLine(Base):
+    __tablename__ = "purchase_order_lines"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    purchase_order_id: Mapped[int] = mapped_column(
+        ForeignKey("purchase_orders.id", ondelete="CASCADE"), nullable=False
+    )
+    product_id: Mapped[int] = mapped_column(
+        ForeignKey("products.id", ondelete="RESTRICT"), nullable=False
+    )
+    quantity: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
+    unit_price: Mapped[Decimal] = mapped_column(
+        Numeric(18, 4), default=Decimal("0"), nullable=False
+    )
+
+    purchase_order: Mapped["PurchaseOrder"] = relationship(back_populates="lines")
+    product: Mapped["Product"] = relationship()
+
+
+class GoodsReceipt(AuditMixin, Base):
+    """Goods Receipt (GRN) — penerimaan barang dari vendor."""
+
+    __tablename__ = "goods_receipts"
+
+    code: Mapped[str] = mapped_column(String(30), unique=True, nullable=False)
+    receipt_date: Mapped[date] = mapped_column(Date, nullable=False)
+    purchase_order_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("purchase_orders.id", ondelete="SET NULL"), nullable=True
+    )
+    vendor_id: Mapped[int] = mapped_column(
+        ForeignKey("partners.id", ondelete="RESTRICT"), nullable=False
+    )
+    warehouse_id: Mapped[int] = mapped_column(
+        ForeignKey("warehouses.id", ondelete="RESTRICT"), nullable=False
+    )
+    status: Mapped[DocumentStatus] = mapped_column(
+        Enum(DocumentStatus), default=DocumentStatus.DRAFT, nullable=False
+    )
+    note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+    purchase_order: Mapped[Optional["PurchaseOrder"]] = relationship()
+    vendor: Mapped["Partner"] = relationship(foreign_keys="GoodsReceipt.vendor_id")
+    warehouse: Mapped["Warehouse"] = relationship()
+    lines: Mapped[List["GoodsReceiptLine"]] = relationship(
+        back_populates="goods_receipt", cascade="all, delete-orphan"
+    )
+
+
+class GoodsReceiptLine(Base):
+    __tablename__ = "goods_receipt_lines"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    goods_receipt_id: Mapped[int] = mapped_column(
+        ForeignKey("goods_receipts.id", ondelete="CASCADE"), nullable=False
+    )
+    product_id: Mapped[int] = mapped_column(
+        ForeignKey("products.id", ondelete="RESTRICT"), nullable=False
+    )
+    quantity: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
+
+    goods_receipt: Mapped["GoodsReceipt"] = relationship(back_populates="lines")
+    product: Mapped["Product"] = relationship()
+
+
+class VendorBill(AuditMixin, Base):
+    """Vendor Bill — tagihan/utang dari vendor (Accounts Payable)."""
+
+    __tablename__ = "vendor_bills"
+
+    code: Mapped[str] = mapped_column(String(30), unique=True, nullable=False)
+    bill_date: Mapped[date] = mapped_column(Date, nullable=False)
+    due_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    vendor_id: Mapped[int] = mapped_column(
+        ForeignKey("partners.id", ondelete="RESTRICT"), nullable=False
+    )
+    purchase_order_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("purchase_orders.id", ondelete="SET NULL"), nullable=True
+    )
+    status: Mapped[DocumentStatus] = mapped_column(
+        Enum(DocumentStatus), default=DocumentStatus.DRAFT, nullable=False
+    )
+    note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+    vendor: Mapped["Partner"] = relationship(foreign_keys="VendorBill.vendor_id")
+    purchase_order: Mapped[Optional["PurchaseOrder"]] = relationship()
+    lines: Mapped[List["VendorBillLine"]] = relationship(
+        back_populates="vendor_bill", cascade="all, delete-orphan"
+    )
+
+
+class VendorBillLine(Base):
+    __tablename__ = "vendor_bill_lines"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    vendor_bill_id: Mapped[int] = mapped_column(
+        ForeignKey("vendor_bills.id", ondelete="CASCADE"), nullable=False
+    )
+    product_id: Mapped[int] = mapped_column(
+        ForeignKey("products.id", ondelete="RESTRICT"), nullable=False
+    )
+    description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    quantity: Mapped[Decimal] = mapped_column(
+        Numeric(18, 4), default=Decimal("1"), nullable=False
+    )
+    unit_price: Mapped[Decimal] = mapped_column(
+        Numeric(18, 4), default=Decimal("0"), nullable=False
+    )
+
+    vendor_bill: Mapped["VendorBill"] = relationship(back_populates="lines")
+    product: Mapped["Product"] = relationship()
+
+
+# ==============================================================================
+# 5. SALES MODULE (Quotation, Sales Order, Delivery Order, Customer Invoice)
+# ==============================================================================
+
+
+class Quotation(AuditMixin, Base):
+    """Quotation — penawaran harga ke customer."""
+
+    __tablename__ = "quotations"
+
+    code: Mapped[str] = mapped_column(String(30), unique=True, nullable=False)
+    quotation_date: Mapped[date] = mapped_column(Date, nullable=False)
+    customer_id: Mapped[int] = mapped_column(
+        ForeignKey("partners.id", ondelete="RESTRICT"), nullable=False
+    )
+    warehouse_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("warehouses.id", ondelete="RESTRICT"), nullable=True
+    )
+    valid_until: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    status: Mapped[DocumentStatus] = mapped_column(
+        Enum(DocumentStatus), default=DocumentStatus.DRAFT, nullable=False
+    )
+    note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+    customer: Mapped["Partner"] = relationship(foreign_keys="Quotation.customer_id")
+    warehouse: Mapped[Optional["Warehouse"]] = relationship()
+    lines: Mapped[List["QuotationLine"]] = relationship(
+        back_populates="quotation", cascade="all, delete-orphan"
+    )
+
+
+class QuotationLine(Base):
+    __tablename__ = "quotation_lines"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    quotation_id: Mapped[int] = mapped_column(
+        ForeignKey("quotations.id", ondelete="CASCADE"), nullable=False
+    )
+    product_id: Mapped[int] = mapped_column(
+        ForeignKey("products.id", ondelete="RESTRICT"), nullable=False
+    )
+    quantity: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
+    unit_price: Mapped[Decimal] = mapped_column(
+        Numeric(18, 4), default=Decimal("0"), nullable=False
+    )
+
+    quotation: Mapped["Quotation"] = relationship(back_populates="lines")
+    product: Mapped["Product"] = relationship()
+
+
+class SalesOrder(AuditMixin, Base):
+    """Sales Order (SO) — pesanan penjualan dari customer."""
+
+    __tablename__ = "sales_orders"
+
+    code: Mapped[str] = mapped_column(String(30), unique=True, nullable=False)
+    order_date: Mapped[date] = mapped_column(Date, nullable=False)
+    customer_id: Mapped[int] = mapped_column(
+        ForeignKey("partners.id", ondelete="RESTRICT"), nullable=False
+    )
+    warehouse_id: Mapped[int] = mapped_column(
+        ForeignKey("warehouses.id", ondelete="RESTRICT"), nullable=False
+    )
+    quotation_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("quotations.id", ondelete="SET NULL"), nullable=True
+    )
+    status: Mapped[DocumentStatus] = mapped_column(
+        Enum(DocumentStatus), default=DocumentStatus.DRAFT, nullable=False
+    )
+    note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+    customer: Mapped["Partner"] = relationship(foreign_keys="SalesOrder.customer_id")
+    warehouse: Mapped["Warehouse"] = relationship()
+    quotation: Mapped[Optional["Quotation"]] = relationship()
+    lines: Mapped[List["SalesOrderLine"]] = relationship(
+        back_populates="sales_order", cascade="all, delete-orphan"
+    )
+
+
+class SalesOrderLine(Base):
+    __tablename__ = "sales_order_lines"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    sales_order_id: Mapped[int] = mapped_column(
+        ForeignKey("sales_orders.id", ondelete="CASCADE"), nullable=False
+    )
+    product_id: Mapped[int] = mapped_column(
+        ForeignKey("products.id", ondelete="RESTRICT"), nullable=False
+    )
+    quantity: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
+    unit_price: Mapped[Decimal] = mapped_column(
+        Numeric(18, 4), default=Decimal("0"), nullable=False
+    )
+
+    sales_order: Mapped["SalesOrder"] = relationship(back_populates="lines")
+    product: Mapped["Product"] = relationship()
+
+
+class DeliveryOrder(AuditMixin, Base):
+    """Delivery Order (DO) — surat jalan pengiriman ke customer."""
+
+    __tablename__ = "delivery_orders"
+
+    code: Mapped[str] = mapped_column(String(30), unique=True, nullable=False)
+    delivery_date: Mapped[date] = mapped_column(Date, nullable=False)
+    customer_id: Mapped[int] = mapped_column(
+        ForeignKey("partners.id", ondelete="RESTRICT"), nullable=False
+    )
+    warehouse_id: Mapped[int] = mapped_column(
+        ForeignKey("warehouses.id", ondelete="RESTRICT"), nullable=False
+    )
+    sales_order_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("sales_orders.id", ondelete="SET NULL"), nullable=True
+    )
+    status: Mapped[DocumentStatus] = mapped_column(
+        Enum(DocumentStatus), default=DocumentStatus.DRAFT, nullable=False
+    )
+    note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+    customer: Mapped["Partner"] = relationship(foreign_keys="DeliveryOrder.customer_id")
+    warehouse: Mapped["Warehouse"] = relationship()
+    sales_order: Mapped[Optional["SalesOrder"]] = relationship()
+    lines: Mapped[List["DeliveryOrderLine"]] = relationship(
+        back_populates="delivery_order", cascade="all, delete-orphan"
+    )
+
+
+class DeliveryOrderLine(Base):
+    __tablename__ = "delivery_order_lines"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    delivery_order_id: Mapped[int] = mapped_column(
+        ForeignKey("delivery_orders.id", ondelete="CASCADE"), nullable=False
+    )
+    product_id: Mapped[int] = mapped_column(
+        ForeignKey("products.id", ondelete="RESTRICT"), nullable=False
+    )
+    quantity: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
+
+    delivery_order: Mapped["DeliveryOrder"] = relationship(back_populates="lines")
+    product: Mapped["Product"] = relationship()
+
+
+class CustomerInvoice(AuditMixin, Base):
+    """Customer Invoice — faktur/tagihan penjualan (Accounts Receivable)."""
+
+    __tablename__ = "customer_invoices"
+
+    code: Mapped[str] = mapped_column(String(30), unique=True, nullable=False)
+    invoice_date: Mapped[date] = mapped_column(Date, nullable=False)
+    due_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    customer_id: Mapped[int] = mapped_column(
+        ForeignKey("partners.id", ondelete="RESTRICT"), nullable=False
+    )
+    sales_order_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("sales_orders.id", ondelete="SET NULL"), nullable=True
+    )
+    status: Mapped[DocumentStatus] = mapped_column(
+        Enum(DocumentStatus), default=DocumentStatus.DRAFT, nullable=False
+    )
+    note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+    customer: Mapped["Partner"] = relationship(
+        foreign_keys="CustomerInvoice.customer_id"
+    )
+    sales_order: Mapped[Optional["SalesOrder"]] = relationship()
+    lines: Mapped[List["CustomerInvoiceLine"]] = relationship(
+        back_populates="customer_invoice", cascade="all, delete-orphan"
+    )
+
+
+class CustomerInvoiceLine(Base):
+    __tablename__ = "customer_invoice_lines"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    customer_invoice_id: Mapped[int] = mapped_column(
+        ForeignKey("customer_invoices.id", ondelete="CASCADE"), nullable=False
+    )
+    product_id: Mapped[int] = mapped_column(
+        ForeignKey("products.id", ondelete="RESTRICT"), nullable=False
+    )
+    description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    quantity: Mapped[Decimal] = mapped_column(
+        Numeric(18, 4), default=Decimal("1"), nullable=False
+    )
+    unit_price: Mapped[Decimal] = mapped_column(
+        Numeric(18, 4), default=Decimal("0"), nullable=False
+    )
+
+    customer_invoice: Mapped["CustomerInvoice"] = relationship(
+        back_populates="lines"
+    )
+    product: Mapped["Product"] = relationship()
+
+
+# ==============================================================================
+# 6. ACCOUNTING MODULE (Journal Entry, General Ledger, Financial Reports)
+# ==============================================================================
+
+
+class JournalEntry(AuditMixin, Base):
+    """Journal entry header (jurnal umum)."""
+
+    __tablename__ = "journal_entries"
+
+    code: Mapped[str] = mapped_column(String(30), unique=True, nullable=False)
+    entry_date: Mapped[date] = mapped_column(Date, nullable=False)
+    status: Mapped[DocumentStatus] = mapped_column(
+        Enum(DocumentStatus), default=DocumentStatus.DRAFT, nullable=False
+    )
+    note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+    lines: Mapped[List["JournalEntryLine"]] = relationship(
+        back_populates="journal_entry", cascade="all, delete-orphan"
+    )
+
+
+class JournalEntryLine(Base):
+    __tablename__ = "journal_entry_lines"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    journal_entry_id: Mapped[int] = mapped_column(
+        ForeignKey("journal_entries.id", ondelete="CASCADE"), nullable=False
+    )
+    account_id: Mapped[int] = mapped_column(
+        ForeignKey("chart_of_accounts.id", ondelete="RESTRICT"), nullable=False
+    )
+    debit: Mapped[Decimal] = mapped_column(
+        Numeric(18, 4), default=Decimal("0"), nullable=False
+    )
+    credit: Mapped[Decimal] = mapped_column(
+        Numeric(18, 4), default=Decimal("0"), nullable=False
+    )
+
+    journal_entry: Mapped["JournalEntry"] = relationship(back_populates="lines")
+    account: Mapped["ChartOfAccounts"] = relationship()

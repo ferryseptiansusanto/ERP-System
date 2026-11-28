@@ -1,0 +1,255 @@
+# ---- file: modules/inventory/stock_move/stock_move_logic.py ----
+from __future__ import annotations
+
+import logging
+from decimal import Decimal, InvalidOperation
+from typing import Callable, List, Optional, Tuple
+
+from sqlalchemy import or_
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session, joinedload
+
+from core.base_logic import BaseLogic
+from core.database import get_db_session
+from model.models import (
+    DocumentStatus,
+    Product,
+    StockMove,
+    StockMoveLine,
+    StockMoveType,
+    Warehouse,
+)
+from modules.inventory.inventory_service import get_on_hand
+from modules.inventory.stock_move.stock_move_state import (
+    ProductOption,
+    StockMoveSnapshot,
+    StockMoveState,
+    WarehouseOption,
+)
+
+logger = logging.getLogger(__name__)
+
+
+class StockMoveLogic(BaseLogic):
+    """Business logic and data access for the Stock Move module."""
+
+    def __init__(self, state: StockMoveState, on_change: Callable[[], None]) -> None:
+        super().__init__(state, on_change)
+
+    # ------------------------------------------------------------------
+    # Public API
+    # ------------------------------------------------------------------
+    def refresh(self) -> None:
+        """Load products, warehouses, and stock moves from the database."""
+        self.state.is_loading = True
+        self._notify()
+        try:
+            with get_db_session() as session:
+                self.state.products = self._load_products(session)
+                self.state.warehouses = self._load_warehouses(session)
+                self.state.moves = self._load_moves(session)
+        except Exception:
+            logger.exception("Failed to load stock move data")
+            self.state.error_message = "Gagal memuat data mutasi stok."
+        finally:
+            self.state.is_loading = False
+        self._notify()
+
+    def set_search(self, query: str) -> None:
+        """Update the search filter and reload the stock move list."""
+        self.state.search_query = (query or "").strip()
+        self.refresh()
+
+    def create_move(
+        self,
+        code: str,
+        move_type: str,
+        warehouse_id: int,
+        destination_warehouse_id: Optional[int],
+        reference: str,
+        note: str,
+        lines: List[Tuple[int, str]],
+    ) -> None:
+        code = code.strip()
+        reference = reference.strip()
+        note = note.strip()
+
+        try:
+            parsed_type = StockMoveType(move_type)
+        except ValueError:
+            raise ValueError("Tipe mutasi stok tidak valid.")
+
+        def mutate(session: Session) -> None:
+            if not code:
+                raise ValueError("Nomor dokumen wajib diisi.")
+            if not warehouse_id:
+                raise ValueError("Gudang asal wajib dipilih.")
+            if (
+                parsed_type == StockMoveType.TRANSFER
+                and not destination_warehouse_id
+            ):
+                raise ValueError("Gudang tujuan wajib dipilih untuk transfer.")
+            if session.query(StockMove).filter(StockMove.code == code).first():
+                raise ValueError(f"Nomor dokumen '{code}' sudah digunakan.")
+            if session.get(Warehouse, warehouse_id) is None:
+                raise ValueError("Gudang asal tidak ditemukan.")
+            if (
+                destination_warehouse_id
+                and session.get(Warehouse, destination_warehouse_id) is None
+            ):
+                raise ValueError("Gudang tujuan tidak ditemukan.")
+
+            parsed_lines = self._parse_lines(session, lines)
+
+            # Validate sufficient stock for OUT and TRANSFER (source side).
+            if parsed_type in (StockMoveType.OUT, StockMoveType.TRANSFER):
+                for product_id, quantity in parsed_lines:
+                    on_hand = get_on_hand(session, product_id, warehouse_id)
+                    if quantity > on_hand:
+                        raise ValueError(
+                            f"Stok tidak mencukupi untuk salah satu produk "
+                            f"(tersedia: {on_hand})."
+                        )
+
+            move = StockMove(
+                code=code,
+                move_type=parsed_type,
+                warehouse_id=warehouse_id,
+                destination_warehouse_id=destination_warehouse_id,
+                reference=reference or None,
+                note=note or None,
+                status=DocumentStatus.DONE,
+            )
+            for product_id, quantity in parsed_lines:
+                move.lines.append(
+                    StockMoveLine(product_id=product_id, quantity=quantity)
+                )
+            session.add(move)
+
+        self._mutate(mutate, f"Mutasi stok '{code}' berhasil dibuat.")
+
+    def delete_move(self, move_id: int) -> None:
+        def mutate(session: Session) -> None:
+            move = self._get_move(session, move_id)
+            session.delete(move)
+
+        self._mutate(mutate, "Mutasi stok berhasil dihapus.")
+
+    # ------------------------------------------------------------------
+    # Data access helpers
+    # ------------------------------------------------------------------
+    def _load_moves(self, session: Session) -> List[StockMoveSnapshot]:
+        query = session.query(StockMove).options(
+            joinedload(StockMove.warehouse),
+            joinedload(StockMove.destination_warehouse),
+            joinedload(StockMove.lines).joinedload(StockMoveLine.product),
+        )
+        search = self.state.search_query.strip()
+        if search:
+            like = f"%{search}%"
+            query = query.filter(
+                or_(
+                    StockMove.code.ilike(like),
+                    StockMove.reference.ilike(like),
+                )
+            )
+        moves = query.order_by(StockMove.id.desc()).all()
+        return [self._to_snapshot(move) for move in moves]
+
+    def _load_products(self, session: Session) -> List[ProductOption]:
+        products = session.query(Product).order_by(Product.name).all()
+        return [
+            ProductOption(id=product.id, sku=product.sku, name=product.name)
+            for product in products
+        ]
+
+    def _load_warehouses(self, session: Session) -> List[WarehouseOption]:
+        warehouses = session.query(Warehouse).order_by(Warehouse.name).all()
+        return [
+            WarehouseOption(id=warehouse.id, code=warehouse.code, name=warehouse.name)
+            for warehouse in warehouses
+        ]
+
+    def _get_move(self, session: Session, move_id: int) -> StockMove:
+        move = session.get(StockMove, move_id)
+        if move is None:
+            raise ValueError("Mutasi stok tidak ditemukan.")
+        return move
+
+    def _parse_lines(
+        self, session: Session, lines: List[Tuple[int, str]]
+    ) -> List[Tuple[int, Decimal]]:
+        if not lines:
+            raise ValueError("Minimal satu baris produk wajib diisi.")
+        parsed: List[Tuple[int, Decimal]] = []
+        for product_id, raw_quantity in lines:
+            if not product_id:
+                raise ValueError("Produk pada baris mutasi wajib dipilih.")
+            if session.get(Product, product_id) is None:
+                raise ValueError("Salah satu produk tidak ditemukan.")
+            quantity = self._parse_decimal(raw_quantity, "Kuantitas")
+            if quantity <= 0:
+                raise ValueError("Kuantitas harus lebih besar dari nol.")
+            parsed.append((product_id, quantity))
+        return parsed
+
+    @staticmethod
+    def _to_snapshot(move: StockMove) -> StockMoveSnapshot:
+        summaries = [
+            f"{line.product.name if line.product else '?'} x {line.quantity}"
+            for line in move.lines
+        ]
+        return StockMoveSnapshot(
+            id=move.id,
+            code=move.code,
+            move_type=move.move_type.value,
+            warehouse_name=move.warehouse.name if move.warehouse else "-",
+            destination_warehouse_name=(
+                move.destination_warehouse.name
+                if move.destination_warehouse
+                else ""
+            ),
+            reference=move.reference or "",
+            note=move.note or "",
+            lines_summary=", ".join(summaries),
+        )
+
+    @staticmethod
+    def _parse_decimal(value: str, field_label: str) -> Decimal:
+        raw = (value or "").strip().replace(",", "")
+        if raw == "":
+            return Decimal("0")
+        try:
+            return Decimal(raw)
+        except (InvalidOperation, ValueError) as exc:
+            raise ValueError(f"{field_label} harus berupa angka yang valid.") from exc
+
+    # ------------------------------------------------------------------
+    # Mutation wrapper (transaction + messaging)
+    # ------------------------------------------------------------------
+    def _mutate(
+        self, operation: Callable[[Session], None], success_message: str
+    ) -> None:
+        self.state.error_message = ""
+        self.state.success_message = ""
+        try:
+            with get_db_session() as session:
+                operation(session)
+        except ValueError as exc:
+            self.state.error_message = str(exc)
+            logger.warning("Stock move operation rejected: %s", exc)
+        except IntegrityError as exc:
+            self.state.error_message = (
+                "Data duplikat atau melanggar aturan integritas."
+            )
+            logger.warning("Stock move operation integrity error: %s", exc)
+        except Exception:
+            logger.exception("Unexpected error during stock move operation")
+            self.state.error_message = "Terjadi kesalahan tak terduga."
+        else:
+            self.state.success_message = success_message
+        self.refresh()
+
+    def _notify(self) -> None:
+        if self.on_change:
+            self.on_change()

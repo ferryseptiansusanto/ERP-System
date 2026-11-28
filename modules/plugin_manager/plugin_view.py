@@ -1,5 +1,6 @@
 # ---- file: modules/plugin_manager/plugin_view.py ----
 import flet as ft
+from core.theme import AppColors
 from modules.plugin_manager.plugin_logic import PluginLogic
 
 class PluginView(ft.Row):
@@ -9,7 +10,7 @@ class PluginView(ft.Row):
         self.logic.on_change = self.render
 
         # 1. Inisialisasi atribut text status terlebih dahulu (Tanpa walrus :=)
-        self.status_text = ft.Text("", size=12, color=ft.Colors.GREEN, weight=ft.FontWeight.W_500)
+        self.status_text = ft.Text("", size=12, color=AppColors.SUCCESS, weight=ft.FontWeight.W_500)
 
         # Kontainer Daftar Modul (Panel Kanan/Utama)
         self.plugin_list_column = ft.Column(expand=True, spacing=15, scroll=ft.ScrollMode.AUTO)
@@ -17,13 +18,13 @@ class PluginView(ft.Row):
         # Panel Kiri: Informasi / Pengaturan Plugin Manager
         left_panel = ft.Container(
             expand=1,
-            bgcolor=ft.Colors.WHITE,
+            bgcolor=AppColors.CARD_BG,
             border_radius=8,
             padding=20,
-            border=ft.Border.all(1, ft.Colors.GREY_300),
+            border=ft.Border.all(1, AppColors.CARD_BORDER),
             content=ft.Column([
                 ft.Row([
-                    ft.Icon(ft.Icons.EXTENSION, color=ft.Colors.BLUE, size=24),
+                    ft.Icon(ft.Icons.EXTENSION, color=AppColors.PRIMARY, size=24),
                     ft.Text("Plugin Manager", size=18, weight=ft.FontWeight.BOLD),
                 ], spacing=10),
                 ft.Divider(),
@@ -31,7 +32,7 @@ class PluginView(ft.Row):
                     "Kelola ekstensi dan modul tambahan untuk memperluas fungsionalitas sistem ERP Anda. "
                     "Modul yang di-install akan otomatis menambahkan menu ke sidebar utama.",
                     size=12,
-                    color=ft.Colors.GREY_700
+                    color=AppColors.TEXT_SECONDARY
                 ),
                 ft.Container(height=10),
                 self.status_text # 2. Gunakan atribut yang sudah dideklarasikan di sini
@@ -41,10 +42,10 @@ class PluginView(ft.Row):
         # Panel Kanan: List Card Plugin
         right_panel = ft.Container(
             expand=2,
-            bgcolor=ft.Colors.WHITE,
+            bgcolor=AppColors.CARD_BG,
             border_radius=8,
             padding=20,
-            border=ft.Border.all(1, ft.Colors.GREY_300),
+            border=ft.Border.all(1, AppColors.CARD_BORDER),
             content=self.plugin_list_column
         )
 
@@ -62,30 +63,30 @@ class PluginView(ft.Row):
             
             action_button = ft.Button(
                 content="Uninstall" if is_installed else "Install",
-                color=ft.Colors.WHITE,
-                bgcolor=ft.Colors.RED_400 if is_installed else ft.Colors.GREEN_400,
+                color=AppColors.TEXT_ON_DARK,
+                bgcolor=AppColors.DANGER if is_installed else AppColors.SUCCESS_ACTION,
                 icon=ft.Icons.DELETE if is_installed else ft.Icons.DOWNLOAD,
                 on_click=lambda _, pid=plugin["id"], inst=is_installed: 
                     self.logic.uninstall_plugin(pid) if inst else self.logic.install_plugin(pid)
             )
 
             card = ft.Container(
-                bgcolor=ft.Colors.GREY_50,
+                bgcolor=AppColors.SURFACE_ALT,
                 padding=15,
                 border_radius=8,
-                border=ft.Border.all(1, ft.Colors.GREY_300),
+                border=ft.Border.all(1, AppColors.CARD_BORDER),
                 content=ft.Row([
                     ft.Column([
                         ft.Row([
                             ft.Text(plugin["name"], size=14, weight=ft.FontWeight.BOLD),
                             ft.Container(
-                                content=ft.Text(f"v{plugin['version']}", size=10, color=ft.Colors.BLUE_900),
-                                bgcolor=ft.Colors.BLUE_50,
+                                content=ft.Text(f"v{plugin['version']}", size=10, color=AppColors.PRIMARY_TEXT_ON_LIGHT),
+                                bgcolor=AppColors.PRIMARY_LIGHT,
                                 padding=ft.Padding.symmetric(horizontal=6, vertical=2),
                                 border_radius=4
                             )
                         ], spacing=10),
-                        ft.Text(plugin["description"], size=12, color=ft.Colors.GREY_600),
+                        ft.Text(plugin["description"], size=12, color=AppColors.TEXT_MUTED),
                     ], expand=True, spacing=5),
                     action_button
                 ], alignment=ft.MainAxisAlignment.SPACE_BETWEEN)
