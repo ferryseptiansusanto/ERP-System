@@ -10,10 +10,14 @@ from sqlalchemy.orm import Session, sessionmaker
 # Muat variabel lingkungan dari file .env
 load_dotenv()
 
-DATABASE_URL = os.getenv(
-    "DATABASE_URL",
-    "postgresql+psycopg://postgres:***REMOVED***@localhost:5432/erp_db",
-)
+# Credentials are NEVER hardcoded here: `.env` is git-ignored and
+# `.env.example` documents the expected shape.
+DATABASE_URL = os.getenv("DATABASE_URL")
+if not DATABASE_URL:
+    raise RuntimeError(
+        "DATABASE_URL belum diset. Salin .env.example menjadi .env lalu isi "
+        "kredensial database Anda."
+    )
 
 # Setiap kali koneksi diambil dari pool, `pool_pre_ping` mengirim satu query
 # "ping" ke server. Pada database remote (latensi tinggi) ini menambah satu
