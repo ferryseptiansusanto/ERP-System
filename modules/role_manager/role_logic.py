@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Callable, List
+from typing import Callable, Dict, List, Optional
 
 from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
@@ -9,9 +9,23 @@ from sqlalchemy.orm import Session
 
 from core.base_logic import BaseLogic
 from core.database import get_db_session
-from core.seed import seed_default_roles
+from core.module_catalog import (
+    ACTION_BY_KEY,
+    build_code,
+    installed_modules,
+)
+from core.seed import (
+    seed_default_role_permissions,
+    seed_default_roles,
+    seed_permissions,
+)
 from model.models import Permission, Role, RolePermission
-from modules.role_manager.role_state import PermissionItem, RoleItem, RoleState
+from modules.role_manager.role_state import (
+    ModulePermissionRow,
+    PermissionActionItem,
+    RoleItem,
+    RoleState,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -26,14 +40,16 @@ class RoleLogic(BaseLogic):
     # Public API
     # ------------------------------------------------------------------
     def refresh(self) -> None:
-        """Load roles and permissions from the database, then notify the view."""
+        """Load roles and the permission catalog, then notify the view."""
         self.state.is_loading = True
         self._notify()
         try:
             with get_db_session() as session:
                 seed_default_roles(session)
+                seed_permissions(session)
+                seed_default_role_permissions(session)
                 self.state.roles = self._load_roles(session)
-                self.state.permissions = self._load_permissions(session)
+                self.state.catalog = self._load_catalog(session)
         except Exception:
             logger.exception("Failed to load role & permission data")
             self.state.error_message = "Gagal memuat data role & permission."
@@ -42,7 +58,7 @@ class RoleLogic(BaseLogic):
         self._notify()
 
     def set_search(self, query: str) -> None:
-        """Update the search filter and reload both lists."""
+        """Update the search filter and reload the data."""
         self.state.search_query = (query or "").strip()
         self.refresh()
 
@@ -99,62 +115,6 @@ class RoleLogic(BaseLogic):
 
         self._mutate(mutate, "Role berhasil dihapus.")
 
-    def create_permission(
-        self, code: str, module_name: str, description: str
-    ) -> None:
-        code = code.strip()
-        module_name = module_name.strip()
-        description = description.strip()
-
-        if not code or not module_name:
-            raise ValueError("Kode dan nama modul permission wajib diisi.")
-
-        def mutate(session: Session) -> None:
-            if session.query(Permission).filter(Permission.code == code).first():
-                raise ValueError(f"Kode permission '{code}' sudah digunakan.")
-            session.add(
-                Permission(
-                    code=code,
-                    module_name=module_name,
-                    description=description or None,
-                )
-            )
-
-        self._mutate(mutate, f"Permission '{code}' berhasil ditambahkan.")
-
-    def update_permission(
-        self, permission_id: int, code: str, module_name: str, description: str
-    ) -> None:
-        code = code.strip()
-        module_name = module_name.strip()
-        description = description.strip()
-
-        if not code or not module_name:
-            raise ValueError("Kode dan nama modul permission wajib diisi.")
-
-        def mutate(session: Session) -> None:
-            permission = self._get_permission(session, permission_id)
-            if (
-                session.query(Permission)
-                .filter(Permission.code == code, Permission.id != permission_id)
-                .first()
-            ):
-                raise ValueError(f"Kode permission '{code}' sudah digunakan.")
-            permission.code = code
-            permission.module_name = module_name
-            permission.description = description or None
-
-        self._mutate(mutate, "Permission berhasil diperbarui.")
-
-    def delete_permission(self, permission_id: int) -> None:
-        def mutate(session: Session) -> None:
-            permission = self._get_permission(session, permission_id)
-            for link in list(permission.roles):
-                session.delete(link)
-            session.delete(permission)
-
-        self._mutate(mutate, "Permission berhasil dihapus.")
-
     def get_role_permission_ids(self, role_id: int) -> List[int]:
         """Return the permission ids currently assigned to a role."""
         with get_db_session() as session:
@@ -164,6 +124,17 @@ class RoleLogic(BaseLogic):
                 .all()
             )
         return [row[0] for row in rows]
+
+    def get_permission_matrix(self, role_id: int) -> List[ModulePermissionRow]:
+        """Return the catalog annotated with the role's current grants."""
+        with get_db_session() as session:
+            assigned = {
+                permission_id
+                for (permission_id,) in session.query(RolePermission.permission_id)
+                .filter(RolePermission.role_id == role_id)
+                .all()
+            }
+            return self._build_matrix(session, assigned=assigned)
 
     def sync_role_permissions(
         self, role_id: int, permission_ids: List[int]
@@ -220,40 +191,71 @@ class RoleLogic(BaseLogic):
             for role, count in rows
         ]
 
-    def _load_permissions(self, session: Session) -> List[PermissionItem]:
-        query = session.query(Permission)
-        search = self.state.search_query.strip()
-        if search:
-            like = f"%{search}%"
-            query = query.filter(
-                or_(
-                    Permission.code.ilike(like),
-                    Permission.module_name.ilike(like),
-                    Permission.description.ilike(like),
+    def _load_catalog(self, session: Session) -> List[ModulePermissionRow]:
+        """Build the fixed permission catalog with per-action usage counts."""
+        usage = dict(
+            session.query(
+                RolePermission.permission_id, func.count(RolePermission.id)
+            )
+            .group_by(RolePermission.permission_id)
+            .all()
+        )
+        return self._build_matrix(session, usage=usage)
+
+    def _build_matrix(
+        self,
+        session: Session,
+        assigned: Optional[set[int]] = None,
+        usage: Optional[Dict[int, int]] = None,
+    ) -> List[ModulePermissionRow]:
+        permissions = {p.code: p for p in session.query(Permission).all()}
+        assigned = assigned or set()
+        usage = usage or {}
+
+        # A search matches the module metadata or any of its permission codes.
+        search = self.state.search_query.strip().lower()
+
+        rows: List[ModulePermissionRow] = []
+        for module in installed_modules():
+            actions: List[PermissionActionItem] = []
+            matched = bool(search) and (
+                search in module.title.lower()
+                or search in module.module_id.lower()
+                or search in module.category_title.lower()
+            )
+            for action_key in module.actions:
+                code = build_code(module.module_id, action_key)
+                permission = permissions.get(code)
+                if search and search in code.lower():
+                    matched = True
+                actions.append(
+                    PermissionActionItem(
+                        key=action_key,
+                        label=ACTION_BY_KEY[action_key].label,
+                        code=code,
+                        permission_id=permission.id if permission else None,
+                        assigned=bool(permission and permission.id in assigned),
+                        role_count=usage.get(permission.id, 0) if permission else 0,
+                    )
+                )
+            if search and not matched:
+                continue
+            rows.append(
+                ModulePermissionRow(
+                    module_id=module.module_id,
+                    title=module.title,
+                    category_id=module.category_id,
+                    category_title=module.category_title,
+                    actions=actions,
                 )
             )
-        permissions = query.order_by(Permission.module_name, Permission.code).all()
-        return [
-            PermissionItem(
-                id=permission.id,
-                code=permission.code,
-                module_name=permission.module_name,
-                description=permission.description or "",
-            )
-            for permission in permissions
-        ]
+        return rows
 
     def _get_role(self, session: Session, role_id: int) -> Role:
         role = session.get(Role, role_id)
         if role is None:
             raise ValueError("Role tidak ditemukan.")
         return role
-
-    def _get_permission(self, session: Session, permission_id: int) -> Permission:
-        permission = session.get(Permission, permission_id)
-        if permission is None:
-            raise ValueError("Permission tidak ditemukan.")
-        return permission
 
     # ------------------------------------------------------------------
     # Mutation wrapper (transaction + messaging)

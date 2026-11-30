@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import List
+from typing import Dict, List, Optional
 
 
 @dataclass
@@ -16,14 +16,37 @@ class RoleItem:
     permission_count: int
 
 
-@dataclass
-class PermissionItem:
-    """Lightweight snapshot of a permission for UI rendering."""
+@dataclass(frozen=True)
+class PermissionActionItem:
+    """One action cell of the permission matrix."""
 
-    id: int
+    key: str
+    label: str
     code: str
-    module_name: str
-    description: str
+    permission_id: Optional[int] = None
+    assigned: bool = False
+    role_count: int = 0
+
+
+@dataclass
+class ModulePermissionRow:
+    """All permission actions exposed by a single module."""
+
+    module_id: str
+    title: str
+    category_id: str
+    category_title: str
+    actions: List[PermissionActionItem] = field(default_factory=list)
+
+
+def group_by_category(
+    rows: List[ModulePermissionRow],
+) -> List[tuple[str, List[ModulePermissionRow]]]:
+    """Group matrix rows by category, keeping the catalog order."""
+    grouped: Dict[str, List[ModulePermissionRow]] = {}
+    for row in rows:
+        grouped.setdefault(row.category_title, []).append(row)
+    return list(grouped.items())
 
 
 @dataclass
@@ -31,7 +54,8 @@ class RoleState:
     """In-memory state for the Role & Permission management module."""
 
     roles: List[RoleItem] = field(default_factory=list)
-    permissions: List[PermissionItem] = field(default_factory=list)
+    # Fixed permission catalog (module -> actions) with usage counts.
+    catalog: List[ModulePermissionRow] = field(default_factory=list)
     search_query: str = ""
     is_loading: bool = False
     error_message: str = ""

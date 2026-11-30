@@ -44,6 +44,10 @@ class AppColors:
     ERROR_BORDER = ft.Colors.RED_300
     DANGER = ft.Colors.RED_400
 
+    WARNING = ft.Colors.ORANGE_800
+    WARNING_BG = ft.Colors.ORANGE_50
+    NEUTRAL_BG = ft.Colors.GREY_100
+
     # Tables
     TABLE_HEADER_BG = ft.Colors.GREY_200
     TABLE_HEADER_TEXT = ft.Colors.BLACK_87

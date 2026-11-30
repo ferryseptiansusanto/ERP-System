@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from decimal import Decimal
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from sqlalchemy.orm import Session, joinedload
 
@@ -45,6 +45,21 @@ def get_on_hand(
             if warehouse_id is None or wh_id == warehouse_id:
                 total += sign * quantity
     return total
+
+
+def get_stock_totals(session: Session) -> Dict[int, Decimal]:
+    """Return the on-hand quantity of every product across all warehouses."""
+    totals: Dict[int, Decimal] = {}
+    rows = (
+        session.query(StockMove, StockMoveLine.product_id, StockMoveLine.quantity)
+        .join(StockMoveLine, StockMoveLine.stock_move_id == StockMove.id)
+        .filter(StockMove.status == DocumentStatus.DONE)
+        .all()
+    )
+    for move, product_id, quantity in rows:
+        for _warehouse_id, sign in _warehouse_effects(move):
+            totals[product_id] = totals.get(product_id, Decimal("0")) + sign * quantity
+    return totals
 
 
 def get_stock_card_rows(

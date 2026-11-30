@@ -1,12 +1,18 @@
 from __future__ import annotations
 
-from typing import List
+from typing import Dict, List
 
 import flet as ft
 from core.theme import AppColors
 
 from modules.role_manager.role_logic import RoleLogic
-from modules.role_manager.role_state import PermissionItem, RoleItem, RoleState
+from modules.role_manager.role_state import (
+    ModulePermissionRow,
+    PermissionActionItem,
+    RoleItem,
+    RoleState,
+    group_by_category,
+)
 
 
 class RoleView(ft.Container):
@@ -17,10 +23,10 @@ class RoleView(ft.Container):
         self.logic = logic
 
         self.search_field = ft.TextField(
-            label="Cari role / permission...",
+            label="Cari role / modul / permission...",
             prefix_icon=ft.Icons.SEARCH,
             border=ft.OutlineInputBorder(),
-            width=280,
+            width=300,
             on_change=lambda e: self.logic.set_search(e.control.value or ""),
         )
 
@@ -35,8 +41,14 @@ class RoleView(ft.Container):
             columns=self._role_columns(),
             rows=[],
             heading_row_color=AppColors.TABLE_HEADER_BG,
-            heading_text_style=ft.TextStyle(color=AppColors.TABLE_HEADER_TEXT, weight=ft.FontWeight.BOLD, size=12),
-            data_text_style=ft.TextStyle(color=AppColors.TABLE_ROW_TEXT, size=12),
+            heading_text_style=ft.TextStyle(
+                color=AppColors.TABLE_HEADER_TEXT,
+                weight=ft.FontWeight.BOLD,
+                size=12,
+            ),
+            data_text_style=ft.TextStyle(
+                color=AppColors.TABLE_ROW_TEXT, size=12
+            ),
             column_spacing=14,
         )
         self.roles_empty = ft.Text(
@@ -55,31 +67,18 @@ class RoleView(ft.Container):
             ),
         )
 
-        self.permission_table = ft.DataTable(
-            columns=self._permission_columns(),
-            rows=[],
-            heading_row_color=AppColors.TABLE_HEADER_BG,
-            heading_text_style=ft.TextStyle(color=AppColors.TABLE_HEADER_TEXT, weight=ft.FontWeight.BOLD, size=12),
-            data_text_style=ft.TextStyle(color=AppColors.TABLE_ROW_TEXT, size=12),
-            column_spacing=14,
+        # Read-only catalog of every permission exposed by the installed
+        # modules. Assignment is per role through the manage dialog.
+        self.catalog_list = ft.Column(
+            expand=True, spacing=10, scroll=ft.ScrollMode.AUTO
         )
-        self.permissions_empty = ft.Text(
-            "Belum ada data permission.",
-            size=13,
-            color=AppColors.TEXT_MUTED,
-            italic=True,
-        )
-        self.permissions_container = ft.Container(
+        self.catalog_container = ft.Container(
             expand=True,
             bgcolor=AppColors.CARD_BG,
             border_radius=8,
             border=ft.Border.all(1, AppColors.CARD_BORDER),
             padding=10,
-            content=ft.Column(
-                expand=True,
-                scroll=ft.ScrollMode.AUTO,
-                controls=[self.permission_table],
-            ),
+            content=self.catalog_list,
         )
 
         header = ft.Row(
@@ -110,7 +109,7 @@ class RoleView(ft.Container):
         )
 
         roles_panel = ft.Container(
-            expand=1,
+            expand=3,
             bgcolor=AppColors.CARD_BG,
             border_radius=8,
             border=ft.Border.all(1, AppColors.CARD_BORDER),
@@ -122,7 +121,23 @@ class RoleView(ft.Container):
                     ft.Row(
                         alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                         controls=[
-                            ft.Text("Roles", size=16, weight=ft.FontWeight.BOLD),
+                            ft.Column(
+                                tight=True,
+                                spacing=2,
+                                controls=[
+                                    ft.Text(
+                                        "Roles",
+                                        size=16,
+                                        weight=ft.FontWeight.BOLD,
+                                    ),
+                                    ft.Text(
+                                        "Gunakan ikon kunci untuk mengatur "
+                                        "permission role.",
+                                        size=11,
+                                        color=AppColors.TEXT_MUTED,
+                                    ),
+                                ],
+                            ),
                             ft.Button(
                                 content=ft.Text("Tambah Role"),
                                 icon=ft.Icons.ADD,
@@ -138,7 +153,7 @@ class RoleView(ft.Container):
         )
 
         permissions_panel = ft.Container(
-            expand=1,
+            expand=2,
             bgcolor=AppColors.CARD_BG,
             border_radius=8,
             border=ft.Border.all(1, AppColors.CARD_BORDER),
@@ -147,22 +162,24 @@ class RoleView(ft.Container):
                 expand=True,
                 spacing=10,
                 controls=[
-                    ft.Row(
-                        alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                    ft.Column(
+                        tight=True,
+                        spacing=2,
                         controls=[
                             ft.Text(
-                                "Permissions", size=16, weight=ft.FontWeight.BOLD
+                                "Katalog Permission",
+                                size=16,
+                                weight=ft.FontWeight.BOLD,
                             ),
-                            ft.Button(
-                                content=ft.Text("Tambah Permission"),
-                                icon=ft.Icons.ADD,
-                                bgcolor=AppColors.PRIMARY,
-                                color=AppColors.TEXT_ON_DARK,
-                                on_click=lambda _: self._open_create_permission_dialog(),
+                            ft.Text(
+                                "Daftar tetap sesuai modul terpasang "
+                                "(Lihat / Tambah / Ubah / Hapus).",
+                                size=11,
+                                color=AppColors.TEXT_MUTED,
                             ),
                         ],
                     ),
-                    self.permissions_container,
+                    self.catalog_container,
                 ],
             ),
         )
@@ -189,7 +206,7 @@ class RoleView(ft.Container):
     def render(self) -> None:
         self._update_banner()
         self._update_roles_table()
-        self._update_permissions_table()
+        self._update_catalog()
         try:
             self.update()
         except RuntimeError:
@@ -198,18 +215,8 @@ class RoleView(ft.Container):
     def _role_columns(self) -> List[ft.DataColumn]:
         return [
             ft.DataColumn(ft.Text("Role")),
-            ft.DataColumn(ft.Text("Kode")),
-            ft.DataColumn(ft.Text("Deskripsi")),
-            ft.DataColumn(ft.Text("Permission")),
+            ft.DataColumn(ft.Text("Permission"), numeric=True),
             ft.DataColumn(ft.Text("Status")),
-            ft.DataColumn(ft.Text("Aksi")),
-        ]
-
-    def _permission_columns(self) -> List[ft.DataColumn]:
-        return [
-            ft.DataColumn(ft.Text("Kode")),
-            ft.DataColumn(ft.Text("Modul")),
-            ft.DataColumn(ft.Text("Deskripsi")),
             ft.DataColumn(ft.Text("Aksi")),
         ]
 
@@ -217,38 +224,103 @@ class RoleView(ft.Container):
         if not self.state.roles:
             self.roles_container.content.controls = [self.roles_empty]
             return
-        self.role_table.rows = [self._build_role_row(role) for role in self.state.roles]
+        self.role_table.rows = [
+            self._build_role_row(role) for role in self.state.roles
+        ]
         self.roles_container.content.controls = [self.role_table]
 
-    def _update_permissions_table(self) -> None:
-        if not self.state.permissions:
-            self.permissions_container.content.controls = [self.permissions_empty]
+    def _update_catalog(self) -> None:
+        if not self.state.catalog:
+            self.catalog_list.controls = [
+                ft.Text(
+                    "Belum ada permission pada katalog.",
+                    size=12,
+                    color=AppColors.TEXT_MUTED,
+                    italic=True,
+                )
+            ]
             return
-        self.permission_table.rows = [
-            self._build_permission_row(permission)
-            for permission in self.state.permissions
-        ]
-        self.permissions_container.content.controls = [self.permission_table]
+
+        controls: List[ft.Control] = []
+        for category_title, rows in group_by_category(self.state.catalog):
+            controls.append(
+                ft.Text(
+                    category_title,
+                    size=12,
+                    weight=ft.FontWeight.BOLD,
+                    color=AppColors.TEXT_SECONDARY,
+                )
+            )
+            controls.extend(
+                self._build_catalog_row(row) for row in rows
+            )
+        self.catalog_list.controls = controls
+
+    def _build_catalog_row(self, row: ModulePermissionRow) -> ft.Control:
+        return ft.Container(
+            padding=ft.Padding.symmetric(horizontal=10, vertical=8),
+            border_radius=6,
+            bgcolor=AppColors.SURFACE_ALT,
+            content=ft.Column(
+                tight=True,
+                spacing=6,
+                controls=[
+                    ft.Text(
+                        row.title,
+                        size=12,
+                        weight=ft.FontWeight.W_600,
+                        color=AppColors.TEXT_PRIMARY,
+                    ),
+                    ft.Row(
+                        wrap=True,
+                        spacing=6,
+                        run_spacing=6,
+                        controls=[
+                            self._action_badge(action)
+                            for action in row.actions
+                        ],
+                    ),
+                ],
+            ),
+        )
+
+    def _action_badge(self, action: PermissionActionItem) -> ft.Control:
+        in_use = action.role_count > 0
+        return ft.Container(
+            tooltip=action.code,
+            bgcolor=AppColors.PRIMARY_LIGHT if in_use else AppColors.NEUTRAL_BG,
+            padding=ft.Padding.symmetric(horizontal=8, vertical=3),
+            border_radius=10,
+            content=ft.Text(
+                f"{action.label} · {action.role_count}",
+                size=10,
+                color=AppColors.PRIMARY_TEXT_ON_LIGHT
+                if in_use
+                else AppColors.TEXT_MUTED,
+                weight=ft.FontWeight.W_500,
+            ),
+        )
 
     def _build_role_row(self, role: RoleItem) -> ft.DataRow:
+        label = ft.Column(
+            tight=True,
+            spacing=1,
+            controls=[
+                ft.Text(role.name, size=12, weight=ft.FontWeight.W_600),
+                ft.Text(role.code, size=10, color=AppColors.TEXT_MUTED),
+            ],
+        )
         return ft.DataRow(
             cells=[
-                ft.DataCell(ft.Text(role.name)),
-                ft.DataCell(ft.Text(role.code)),
-                ft.DataCell(ft.Text(role.description or "-")),
+                ft.DataCell(
+                    ft.Container(
+                        content=label,
+                        tooltip=role.description or role.name,
+                    )
+                ),
                 ft.DataCell(ft.Text(str(role.permission_count))),
                 ft.DataCell(self._status_badge(role.is_active)),
                 ft.DataCell(self._role_actions(role)),
-            ]
-        )
-
-    def _build_permission_row(self, permission: PermissionItem) -> ft.DataRow:
-        return ft.DataRow(
-            cells=[
-                ft.DataCell(ft.Text(permission.code)),
-                ft.DataCell(ft.Text(permission.module_name)),
-                ft.DataCell(ft.Text(permission.description or "-")),
-                ft.DataCell(self._permission_actions(permission)),
             ]
         )
 
@@ -291,26 +363,6 @@ class RoleView(ft.Container):
             ],
         )
 
-    def _permission_actions(self, permission: PermissionItem) -> ft.Row:
-        return ft.Row(
-            spacing=0,
-            controls=[
-                ft.IconButton(
-                    icon=ft.Icons.EDIT,
-                    tooltip="Ubah",
-                    icon_size=18,
-                    on_click=lambda _, p=permission: self._open_edit_permission_dialog(p),
-                ),
-                ft.IconButton(
-                    icon=ft.Icons.DELETE,
-                    tooltip="Hapus",
-                    icon_color=AppColors.DANGER,
-                    icon_size=18,
-                    on_click=lambda _, p=permission: self._confirm_delete_permission(p),
-                ),
-            ],
-        )
-
     def _update_banner(self) -> None:
         if self.state.error_message:
             self.banner.visible = True
@@ -339,11 +391,16 @@ class RoleView(ft.Container):
         error_text = ft.Text("", color=AppColors.ERROR, size=12)
 
         def save(_: ft.ControlEvent) -> None:
-            self.logic.create_role(
-                code=code_field.value or "",
-                name=name_field.value or "",
-                description=description_field.value or "",
-            )
+            try:
+                self.logic.create_role(
+                    code=code_field.value or "",
+                    name=name_field.value or "",
+                    description=description_field.value or "",
+                )
+            except ValueError as exc:
+                error_text.value = str(exc)
+                dialog.update()
+                return
             if self.state.error_message:
                 error_text.value = self.state.error_message
                 dialog.update()
@@ -392,12 +449,17 @@ class RoleView(ft.Container):
         error_text = ft.Text("", color=AppColors.ERROR, size=12)
 
         def save(_: ft.ControlEvent) -> None:
-            self.logic.update_role(
-                role_id=role.id,
-                name=name_field.value or "",
-                description=description_field.value or "",
-                is_active=active_switch.value,
-            )
+            try:
+                self.logic.update_role(
+                    role_id=role.id,
+                    name=name_field.value or "",
+                    description=description_field.value or "",
+                    is_active=bool(active_switch.value),
+                )
+            except ValueError as exc:
+                error_text.value = str(exc)
+                dialog.update()
+                return
             if self.state.error_message:
                 error_text.value = self.state.error_message
                 dialog.update()
@@ -406,13 +468,12 @@ class RoleView(ft.Container):
 
         dialog = ft.AlertDialog(
             modal=True,
-            title=ft.Text(f"Ubah Role: {role.name}"),
+            title=ft.Text(f"Ubah Role: {role.code}"),
             content=ft.Column(
                 tight=True,
                 width=360,
                 spacing=12,
                 controls=[
-                    ft.Text(f"Kode: {role.code}", size=12, color=AppColors.TEXT_MUTED),
                     name_field,
                     description_field,
                     active_switch,
@@ -456,22 +517,111 @@ class RoleView(ft.Container):
         )
         self._page.show_dialog(dialog)
 
+    # ------------------------------------------------------------------
+    # Permission matrix dialog
+    # ------------------------------------------------------------------
     def _open_manage_permissions_dialog(self, role: RoleItem) -> None:
-        assigned_ids = set(self.logic.get_role_permission_ids(role.id))
-        checkboxes: List[ft.Checkbox] = []
+        matrix = self.logic.get_permission_matrix(role.id)
+        checkbox_map: Dict[int, ft.Checkbox] = {}
+        sections: List[ft.Control] = []
+        category_boxes: List[tuple[List[ft.Checkbox], ft.TextButton]] = []
 
-        for permission in self.state.permissions:
-            checkboxes.append(
-                ft.Checkbox(
-                    label=f"{permission.code} ({permission.module_name})",
-                    value=permission.id in assigned_ids,
+        for category_title, rows in group_by_category(matrix):
+            category_checkboxes: List[ft.Checkbox] = []
+            select_toggle = ft.TextButton(content=ft.Text("Pilih semua", size=11))
+
+            module_controls: List[ft.Control] = []
+            for row in rows:
+                action_boxes: List[ft.Checkbox] = []
+                for action in row.actions:
+                    if action.permission_id is None:
+                        continue
+                    box = ft.Checkbox(
+                        label=action.label,
+                        value=action.assigned,
+                        tooltip=action.code,
+                    )
+                    checkbox_map[action.permission_id] = box
+                    category_checkboxes.append(box)
+                    action_boxes.append(box)
+                module_controls.append(
+                    ft.Container(
+                        padding=ft.Padding.symmetric(horizontal=8, vertical=6),
+                        border_radius=6,
+                        bgcolor=AppColors.SURFACE_ALT,
+                        content=ft.Column(
+                            tight=True,
+                            spacing=4,
+                            controls=[
+                                ft.Text(
+                                    row.title,
+                                    size=12,
+                                    weight=ft.FontWeight.W_600,
+                                    color=AppColors.TEXT_PRIMARY,
+                                ),
+                                ft.Row(
+                                    wrap=True,
+                                    spacing=4,
+                                    run_spacing=4,
+                                    controls=action_boxes,
+                                ),
+                            ],
+                        ),
+                    )
+                )
+
+            def toggle_category(
+                _: ft.ControlEvent,
+                boxes: List[ft.Checkbox] = category_checkboxes,
+                button: ft.TextButton = select_toggle,
+            ) -> None:
+                target = not all(box.value for box in boxes)
+                for box in boxes:
+                    box.value = target
+                button.content.value = (
+                    "Kosongkan" if target else "Pilih semua"
+                )
+                dialog.update()
+
+            select_toggle.on_click = toggle_category
+            category_boxes.append((category_checkboxes, select_toggle))
+
+            sections.append(
+                ft.Container(
+                    bgcolor=AppColors.CARD_BG,
+                    border_radius=8,
+                    border=ft.Border.all(1, AppColors.CARD_BORDER),
+                    padding=10,
+                    content=ft.Column(
+                        tight=True,
+                        spacing=8,
+                        controls=[
+                            ft.Row(
+                                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                                controls=[
+                                    ft.Text(
+                                        category_title,
+                                        size=12,
+                                        weight=ft.FontWeight.BOLD,
+                                        color=AppColors.TEXT_SECONDARY,
+                                    ),
+                                    select_toggle,
+                                ],
+                            ),
+                            *module_controls,
+                        ],
+                    ),
                 )
             )
 
         error_text = ft.Text("", color=AppColors.ERROR, size=12)
 
         def save(_: ft.ControlEvent) -> None:
-            selected = [p.id for p, cb in zip(self.state.permissions, checkboxes) if cb.value]
+            selected = [
+                permission_id
+                for permission_id, box in checkbox_map.items()
+                if box.value
+            ]
             self.logic.sync_role_permissions(role.id, selected)
             if self.state.error_message:
                 error_text.value = self.state.error_message
@@ -479,22 +629,23 @@ class RoleView(ft.Container):
             else:
                 self._close_dialog()
 
-        content_controls: List[ft.Control] = (
-            [ft.Column(checkboxes, scroll=ft.ScrollMode.AUTO, spacing=6)]
-            if checkboxes
-            else [ft.Text("Belum ada permission.", italic=True, size=12)]
+        hint = ft.Text(
+            "Centang aksi yang boleh diakses role ini. Daftar mengikuti modul "
+            "yang terpasang di aplikasi.",
+            size=11,
+            color=AppColors.TEXT_MUTED,
         )
-        content_controls.append(error_text)
 
         dialog = ft.AlertDialog(
             modal=True,
             title=ft.Text(f"Permission untuk Role: {role.name}"),
             content=ft.Column(
                 tight=True,
-                width=400,
-                height=320,
-                spacing=12,
-                controls=content_controls,
+                width=560,
+                height=460,
+                spacing=10,
+                scroll=ft.ScrollMode.AUTO,
+                controls=[hint, *sections, error_text],
             ),
             actions=[
                 ft.Button(
@@ -505,140 +656,6 @@ class RoleView(ft.Container):
                     bgcolor=AppColors.PRIMARY,
                     color=AppColors.TEXT_ON_DARK,
                     on_click=save,
-                ),
-            ],
-        )
-        self._page.show_dialog(dialog)
-
-    # ------------------------------------------------------------------
-    # Permission dialogs
-    # ------------------------------------------------------------------
-    def _open_create_permission_dialog(self) -> None:
-        code_field = ft.TextField(label="Kode", border=ft.OutlineInputBorder())
-        module_field = ft.TextField(
-            label="Modul", border=ft.OutlineInputBorder()
-        )
-        description_field = ft.TextField(
-            label="Deskripsi", border=ft.OutlineInputBorder(), multiline=True
-        )
-        error_text = ft.Text("", color=AppColors.ERROR, size=12)
-
-        def save(_: ft.ControlEvent) -> None:
-            self.logic.create_permission(
-                code=code_field.value or "",
-                module_name=module_field.value or "",
-                description=description_field.value or "",
-            )
-            if self.state.error_message:
-                error_text.value = self.state.error_message
-                dialog.update()
-            else:
-                self._close_dialog()
-
-        dialog = ft.AlertDialog(
-            modal=True,
-            title=ft.Text("Tambah Permission"),
-            content=ft.Column(
-                tight=True,
-                width=360,
-                spacing=12,
-                controls=[
-                    code_field,
-                    module_field,
-                    description_field,
-                    error_text,
-                ],
-            ),
-            actions=[
-                ft.Button(
-                    content=ft.Text("Batal"), on_click=lambda _: self._close_dialog()
-                ),
-                ft.Button(
-                    content=ft.Text("Simpan"),
-                    bgcolor=AppColors.PRIMARY,
-                    color=AppColors.TEXT_ON_DARK,
-                    on_click=save,
-                ),
-            ],
-        )
-        self._page.show_dialog(dialog)
-
-    def _open_edit_permission_dialog(self, permission: PermissionItem) -> None:
-        code_field = ft.TextField(
-            label="Kode", value=permission.code, border=ft.OutlineInputBorder()
-        )
-        module_field = ft.TextField(
-            label="Modul",
-            value=permission.module_name,
-            border=ft.OutlineInputBorder(),
-        )
-        description_field = ft.TextField(
-            label="Deskripsi",
-            value=permission.description,
-            border=ft.OutlineInputBorder(),
-            multiline=True,
-        )
-        error_text = ft.Text("", color=AppColors.ERROR, size=12)
-
-        def save(_: ft.ControlEvent) -> None:
-            self.logic.update_permission(
-                permission_id=permission.id,
-                code=code_field.value or "",
-                module_name=module_field.value or "",
-                description=description_field.value or "",
-            )
-            if self.state.error_message:
-                error_text.value = self.state.error_message
-                dialog.update()
-            else:
-                self._close_dialog()
-
-        dialog = ft.AlertDialog(
-            modal=True,
-            title=ft.Text(f"Ubah Permission: {permission.code}"),
-            content=ft.Column(
-                tight=True,
-                width=360,
-                spacing=12,
-                controls=[
-                    code_field,
-                    module_field,
-                    description_field,
-                    error_text,
-                ],
-            ),
-            actions=[
-                ft.Button(
-                    content=ft.Text("Batal"), on_click=lambda _: self._close_dialog()
-                ),
-                ft.Button(
-                    content=ft.Text("Simpan"),
-                    bgcolor=AppColors.PRIMARY,
-                    color=AppColors.TEXT_ON_DARK,
-                    on_click=save,
-                ),
-            ],
-        )
-        self._page.show_dialog(dialog)
-
-    def _confirm_delete_permission(self, permission: PermissionItem) -> None:
-        def confirm(_: ft.ControlEvent) -> None:
-            self.logic.delete_permission(permission.id)
-            self._close_dialog()
-
-        dialog = ft.AlertDialog(
-            modal=True,
-            title=ft.Text("Konfirmasi Hapus"),
-            content=ft.Text(f"Yakin ingin menghapus permission '{permission.code}'?"),
-            actions=[
-                ft.Button(
-                    content=ft.Text("Batal"), on_click=lambda _: self._close_dialog()
-                ),
-                ft.Button(
-                    content=ft.Text("Hapus"),
-                    bgcolor=AppColors.DANGER,
-                    color=AppColors.TEXT_ON_DARK,
-                    on_click=confirm,
                 ),
             ],
         )

@@ -2,7 +2,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Callable, List
+from typing import TYPE_CHECKING, Any, Callable, List, Optional
+
+if TYPE_CHECKING:
+    from model.models import User
 
 
 @dataclass
@@ -39,3 +42,13 @@ class AppMainState:
         self.submenu_visible: bool = True
         # False while the initial database connection is being warmed up.
         self.ready: bool = False
+        # None until the login module authenticates a user; navigation stays
+        # locked while this is None.
+        self.current_user: Optional["User"] = None
+        # True shows the role dashboard instead of a module view.
+        self.show_dashboard: bool = True
+
+    @property
+    def is_authenticated(self) -> bool:
+        """True once a user has successfully logged in."""
+        return self.current_user is not None

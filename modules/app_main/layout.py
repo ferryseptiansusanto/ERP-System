@@ -1,38 +1,178 @@
 # ---- file: layout.py ----
+from __future__ import annotations
+
+from typing import Callable, Optional
+
 import flet as ft
+
 from core.theme import AppColors
 
-def layout_top():
-    # 1. Header Bagian Atas
-    top_header = ft.Container(
-        bgcolor=AppColors.DARK_SURFACE,
-        padding=ft.Padding.symmetric(horizontal=15, vertical=8),
-        content=ft.Row([
-            ft.Row([
-                ft.Icon(ft.Icons.ALL_INCLUSIVE, color=AppColors.TEXT_ON_DARK, size=24),
-                ft.Text("accurate", size=18, weight=ft.FontWeight.BOLD, color=AppColors.TEXT_ON_DARK),
-                ft.Text("online", size=12, color=AppColors.SUCCESS_ON_DARK, weight=ft.FontWeight.BOLD),
-            ], spacing=2),
-            ft.Row([
-                ft.IconButton(icon=ft.Icons.SEARCH, icon_color=AppColors.TEXT_ON_DARK_MUTED, icon_size=18),
-                ft.IconButton(icon=ft.Icons.HELP_OUTLINE, icon_color=AppColors.TEXT_ON_DARK_MUTED, icon_size=18),
-                ft.IconButton(icon=ft.Icons.NOTIFICATIONS_OUTLINED, icon_color=AppColors.TEXT_ON_DARK_MUTED, icon_size=18),
-                ft.Container(
-                    bgcolor=AppColors.HEADER_CHIP_BG,
-                    padding=ft.Padding.symmetric(horizontal=10, vertical=4),
-                    border_radius=15,
-                    content=ft.Row([
-                        ft.CircleAvatar(content=ft.Text("GM"), radius=12, bgcolor=AppColors.PRIMARY),
-                        ft.Text("CV Mitra Spesialis", color=AppColors.TEXT_ON_DARK, size=12, weight=ft.FontWeight.W_500),
-                    ], spacing=8)
-                )
-            ], spacing=5)
-        ], alignment=ft.MainAxisAlignment.SPACE_BETWEEN)
-    )
+# Action keys emitted by the account dropdown.
+ACTION_CHANGE_PASSWORD = "change_password"
+ACTION_LOGOUT = "logout"
 
-    return top_header
 
-def layout_header():
+class TopBar(ft.Container):
+    """Top application bar with the signed-in user's account chip dropdown."""
+
+    def __init__(
+        self,
+        on_user_menu_action: Optional[Callable[[str], None]] = None,
+        fallback_name: str = "",
+    ) -> None:
+        self._on_user_menu_action = on_user_menu_action
+        self._fallback_name = fallback_name
+
+        self._avatar_text = ft.Text(
+            self._initials(fallback_name), size=11, color=AppColors.TEXT_ON_DARK
+        )
+        # Shows the full name of the signed-in user.
+        self._user_label = ft.Text(
+            fallback_name,
+            size=12,
+            weight=ft.FontWeight.W_500,
+            color=AppColors.TEXT_ON_DARK,
+            overflow=ft.TextOverflow.ELLIPSIS,
+            max_lines=1,
+        )
+
+        super().__init__(
+            bgcolor=AppColors.DARK_SURFACE,
+            padding=ft.Padding.symmetric(horizontal=15, vertical=8),
+            content=ft.Row(
+                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                controls=[
+                    ft.Row(
+                        spacing=2,
+                        controls=[
+                            ft.Icon(
+                                ft.Icons.ALL_INCLUSIVE,
+                                color=AppColors.TEXT_ON_DARK,
+                                size=24,
+                            ),
+                            ft.Text(
+                                "accurate",
+                                size=18,
+                                weight=ft.FontWeight.BOLD,
+                                color=AppColors.TEXT_ON_DARK,
+                            ),
+                            ft.Text(
+                                "online",
+                                size=12,
+                                color=AppColors.SUCCESS_ON_DARK,
+                                weight=ft.FontWeight.BOLD,
+                            ),
+                        ],
+                    ),
+                    ft.Row(
+                        spacing=5,
+                        controls=[
+                            ft.IconButton(
+                                icon=ft.Icons.SEARCH,
+                                icon_color=AppColors.TEXT_ON_DARK_MUTED,
+                                icon_size=18,
+                            ),
+                            ft.IconButton(
+                                icon=ft.Icons.HELP_OUTLINE,
+                                icon_color=AppColors.TEXT_ON_DARK_MUTED,
+                                icon_size=18,
+                            ),
+                            ft.IconButton(
+                                icon=ft.Icons.NOTIFICATIONS_OUTLINED,
+                                icon_color=AppColors.TEXT_ON_DARK_MUTED,
+                                icon_size=18,
+                            ),
+                            self._build_account_control(),
+                        ],
+                    ),
+                ],
+            ),
+        )
+
+    # ------------------------------------------------------------------
+    # Public API
+    # ------------------------------------------------------------------
+    def set_user(self, user_name: str, role_name: str = "") -> None:
+        """Show the signed-in user's full name in the account chip."""
+        identity = user_name or self._fallback_name
+        self._user_label.value = identity
+        self._avatar_text.value = self._initials(identity)
+        tooltip = f"{identity} - {role_name}" if role_name else identity
+        self._account_control.tooltip = tooltip
+        try:
+            self.update()
+        except RuntimeError:
+            pass
+
+    # ------------------------------------------------------------------
+    # Builders
+    # ------------------------------------------------------------------
+    def _build_account_control(self) -> ft.Control:
+        chip = ft.Container(
+            bgcolor=AppColors.HEADER_CHIP_BG,
+            padding=ft.Padding.symmetric(horizontal=10, vertical=4),
+            border_radius=15,
+            content=ft.Row(
+                spacing=8,
+                controls=[
+                    ft.CircleAvatar(
+                        content=self._avatar_text,
+                        radius=12,
+                        bgcolor=AppColors.PRIMARY,
+                    ),
+                    self._user_label,
+                    ft.Icon(
+                        ft.Icons.ARROW_DROP_DOWN,
+                        size=18,
+                        color=AppColors.TEXT_ON_DARK_MUTED,
+                    ),
+                ],
+            ),
+        )
+
+        if not callable(self._on_user_menu_action):
+            self._account_control = chip
+            return chip
+
+        self._account_control = ft.PopupMenuButton(
+            content=chip,
+            padding=0,
+            tooltip=self._fallback_name,
+            items=[
+                ft.PopupMenuItem(
+                    content=ft.Text("Ubah Password", size=13),
+                    icon=ft.Icons.KEY_OUTLINED,
+                    on_click=lambda _: self._emit(ACTION_CHANGE_PASSWORD),
+                ),
+                ft.PopupMenuItem(
+                    content=ft.Text("Logout", size=13),
+                    icon=ft.Icons.LOGOUT,
+                    on_click=lambda _: self._emit(ACTION_LOGOUT),
+                ),
+            ],
+        )
+        return self._account_control
+
+    def _emit(self, action: str) -> None:
+        if callable(self._on_user_menu_action):
+            self._on_user_menu_action(action)
+
+    @staticmethod
+    def _initials(name: str) -> str:
+        words = [w for w in (name or "").split() if w]
+        if len(words) >= 2:
+            return (words[0][0] + words[1][0]).upper()
+        return words[0][:2].upper() if words else "?"
+
+
+def layout_top(
+    on_user_menu_action: Optional[Callable[[str], None]] = None,
+) -> TopBar:
+    """Build the top bar; the chip shows the logged-in user's full name."""
+    return TopBar(on_user_menu_action=on_user_menu_action)
+
+
+def layout_header(on_dashboard_click=None):
     # 2. Sub-Header Tab Bar
     tab_header = ft.Container(
         bgcolor=AppColors.CARD_BG,
@@ -40,7 +180,16 @@ def layout_header():
         border=ft.Border.only(bottom=ft.border.BorderSide(1, AppColors.CARD_BORDER)),
         content=ft.Row([
             ft.Row([
-                ft.TextButton(content=ft.Text("Dashboard", color=AppColors.TEXT_SECONDARY, size=13)),
+                ft.TextButton(
+                    content=ft.Text(
+                        "Dashboard", color=AppColors.TEXT_SECONDARY, size=13
+                    ),
+                    on_click=(
+                        (lambda _: on_dashboard_click())
+                        if callable(on_dashboard_click)
+                        else None
+                    ),
+                ),
                 ft.Container(
                     bgcolor=AppColors.ACCENT,
                     padding=ft.Padding.symmetric(horizontal=12, vertical=6),

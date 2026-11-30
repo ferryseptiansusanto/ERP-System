@@ -1,10 +1,18 @@
 # ---- file: modules/app_main/app_main_view.py ----
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any, Callable, List, Optional
+
 import flet as ft
+
 from core.theme import AppColors
-from typing import Callable, List, Optional
 from modules.app_main.app_main_logic import AppMainLogic
 from modules.app_main.app_main_state import AppCategory, ModuleSpec
 from modules.app_main.layout import layout_top, layout_header
+
+if TYPE_CHECKING:
+    from modules.dashboard.dashboard_state import DashboardAction
+
 
 class AppMainView(ft.Column):
     def __init__(
@@ -13,11 +21,20 @@ class AppMainView(ft.Column):
         logic: AppMainLogic,
         view_provider: Callable[[ModuleSpec], ft.Control],
         categories: List[AppCategory],
+        login_view: ft.Control,
+        dashboard_provider: Callable[[], ft.Control],
+        on_dashboard_action: Optional[Callable[["DashboardAction"], None]] = None,
+        on_user_menu_action: Optional[Callable[[str], None]] = None,
+        identity_provider: Optional[Callable[[], tuple[str, str]]] = None,
     ) -> None:
         self.page_ref = page
         self.logic = logic
         self.view_provider = view_provider
         self.categories = categories
+        self.login_view = login_view
+        self.dashboard_provider = dashboard_provider
+        self.on_dashboard_action = on_dashboard_action
+        self.identity_provider = identity_provider
 
         # 1. Kontainer untuk dynamic content modul anak
         self.dynamic_content_container = ft.Container(
@@ -57,13 +74,27 @@ class AppMainView(ft.Column):
             ]
         )
 
+        # 5. Layar login berdiri sendiri: seluruh kerangka aplikasi (top bar,
+        #    tab, sidebar, dan submenu) disembunyikan sampai user terautentikasi.
+        self.top_bar = layout_top(on_user_menu_action=on_user_menu_action)
+        self.header_bar = layout_header(
+            on_dashboard_click=self.logic.show_dashboard_view
+        )
+        self.body_content = body_content
+        self.login_area = ft.Container(
+            expand=True,
+            bgcolor=AppColors.PAGE_BG,
+            content=self.login_view,
+        )
+
         super().__init__(
             expand=True,
             spacing=0,
             controls=[
-                layout_top(),
-                layout_header(),
-                body_content,
+                self.top_bar,
+                self.header_bar,
+                self.body_content,
+                self.login_area,
             ],
         )
 
@@ -71,12 +102,17 @@ class AppMainView(ft.Column):
     # Sidebar builders
     # ------------------------------------------------------------------
     def _build_category_sidebar(self) -> ft.Container:
+        authenticated = self.logic.state.is_authenticated
         buttons = []
         for index, category in enumerate(self.categories):
-            is_active = self.logic.state.active_category_index == index
+            is_active = (
+                authenticated and self.logic.state.active_category_index == index
+            )
             buttons.append(
                 ft.IconButton(
                     icon=category.icon,
+                    disabled=not authenticated,
+                    disabled_color=AppColors.TEXT_ON_DARK_MUTED,
                     icon_color=AppColors.TEXT_ON_DARK if is_active else AppColors.TEXT_ON_DARK_MUTED,
                     tooltip=category.title,
                     on_click=lambda _, idx=index: self.logic.set_category_index(idx),
@@ -108,8 +144,12 @@ class AppMainView(ft.Column):
 
         tiles: List[ft.Control] = []
         if category:
+            authenticated = self.logic.state.is_authenticated
+            module_visible = authenticated and not self.logic.state.show_dashboard
             for index, module in enumerate(category.modules):
-                is_active = self.logic.state.active_module_index == index
+                is_active = (
+                    module_visible and self.logic.state.active_module_index == index
+                )
                 tiles.append(self._build_module_tile(module, index, is_active))
 
         return ft.Column(
@@ -120,18 +160,30 @@ class AppMainView(ft.Column):
     def _build_module_tile(
         self, module: ModuleSpec, index: int, is_active: bool
     ) -> ft.Control:
+        locked = not self.logic.state.is_authenticated
         return ft.ListTile(
             leading=ft.Icon(
                 module.icon,
                 size=20,
-                color=AppColors.PRIMARY if is_active else AppColors.TEXT_SECONDARY,
+                color=(
+                    AppColors.TEXT_MUTED
+                    if locked
+                    else (
+                        AppColors.PRIMARY if is_active else AppColors.TEXT_SECONDARY
+                    )
+                ),
             ),
             title=module.title,
             selected=is_active,
             selected_color=AppColors.PRIMARY,
             selected_tile_color=AppColors.PRIMARY_LIGHT,
-            text_color=AppColors.TEXT_PRIMARY,
-            on_click=lambda _, idx=index: self.logic.set_module_index(idx),
+            text_color=AppColors.TEXT_MUTED if locked else AppColors.TEXT_PRIMARY,
+            disabled=locked,
+            on_click=(
+                None
+                if locked
+                else lambda _, idx=index: self.logic.set_module_index(idx)
+            ),
         )
 
     def _build_loading_state(self) -> ft.Control:
@@ -164,10 +216,32 @@ class AppMainView(ft.Column):
     # Rendering
     # ------------------------------------------------------------------
     def render(self) -> None:
-        # Update warna ikon kategori yang aktif.
+        authenticated = self.logic.state.is_authenticated
+
+        # Before login only the login screen is visible; every navigation
+        # option (top bar, tabs, sidebars) appears after authentication.
+        self.top_bar.visible = authenticated
+        self.header_bar.visible = authenticated
+        self.body_content.visible = authenticated
+        self.login_area.visible = not authenticated
+
+        # Keep the account chip in sync with the signed-in user.
+        if self.identity_provider is not None:
+            user_name, role_name = self.identity_provider()
+            self.top_bar.set_user(user_name, role_name)
+
+        # Update the active category icon colors. The whole shell is hidden
+        # before login, so these controls are only interactive afterwards.
+        highlight_category = (
+            authenticated and not self.logic.state.show_dashboard
+        )
         for index, control in enumerate(self.category_sidebar.content.controls):
             if isinstance(control, ft.IconButton):
-                is_active = self.logic.state.active_category_index == index
+                is_active = (
+                    highlight_category
+                    and self.logic.state.active_category_index == index
+                )
+                control.disabled = not authenticated
                 control.icon_color = (
                     AppColors.TEXT_ON_DARK if is_active else AppColors.TEXT_ON_DARK_MUTED
                 )
@@ -176,13 +250,18 @@ class AppMainView(ft.Column):
         self.submenu_sidebar.content = self._build_submenu()
 
         # Tampilkan / sembunyikan submenu sesuai state.
-        visible = self.logic.state.submenu_visible
+        visible = authenticated and self.logic.state.submenu_visible
         self.submenu_sidebar.visible = visible
         self.submenu_divider.visible = visible
 
-        # Tampilkan view dari modul aktif (dibuat & di-cache saat pertama dibuka).
-        if not self.logic.state.ready:
+        # Render the dashboard right after login, then the active module view
+        # (built and cached on first open). Nothing is loaded before login.
+        if not authenticated:
+            pass
+        elif not self.logic.state.ready:
             self.dynamic_content_container.content = self._build_loading_state()
+        elif self.logic.state.show_dashboard:
+            self.dynamic_content_container.content = self.dashboard_provider()
         else:
             active_module = self.logic.get_active_module()
             if active_module is not None:
@@ -190,9 +269,7 @@ class AppMainView(ft.Column):
                     active_module
                 )
             else:
-                self.dynamic_content_container.content = ft.Text(
-                    "Pilih menu di samping", size=14, color=AppColors.TEXT_MUTED
-                )
+                self.dynamic_content_container.content = self.dashboard_provider()
 
         try:
             self.update()

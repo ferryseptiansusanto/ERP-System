@@ -2,15 +2,22 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from typing import Dict, List
 
 import flet as ft
 
 from core.database import warm_up_database
+from core.module_catalog import MODULE_BY_ID
+from model.models import User
 
 from modules.app_main.app_main_logic import AppMainLogic
 from modules.app_main.app_main_state import AppCategory, AppMainState, ModuleSpec
 from modules.app_main.app_main_view import AppMainView
+from modules.app_main.change_password_dialog import ChangePasswordDialog
+from modules.app_main.layout import ACTION_CHANGE_PASSWORD, ACTION_LOGOUT
+from modules.dashboard.dashboard_coordinator import DashboardCoordinator
+from modules.dashboard.dashboard_state import DashboardAction
 
 # Coordinator classes are cheap to import (module import only). The expensive
 # part ? building the Flet view and querying the database ? happens lazily in
@@ -67,24 +74,125 @@ class AppMainCoordinator:
         self._module_views: Dict[str, ft.Control] = {}
         self._last_viewed_id: str | None = None
 
+        # Dashboard is rebuilt per authenticated user because its content
+        # depends on the user's role.
+        self._dashboard_coordinator: DashboardCoordinator | None = None
+        self._dashboard_view: ft.Control | None = None
+
         # 2. Bangun navigasi per kategori (metadata saja, tanpa instansiasi)
         self.categories: List[AppCategory] = self._build_categories()
         self.logic.set_categories(self.categories)
+        self._validate_permission_catalog()
 
-        # 3. Inisialisasi View Utama
+        # 3. Login is the application gate: it renders first and keeps every
+        #    menu locked until authentication succeeds.
+        self.login_coordinator = LoginCoordinator(
+            page=self.page,
+            on_login_success=self._handle_login_success,
+        )
+
+        # 4. Inisialisasi View Utama
         self.view = AppMainView(
             page=self.page,
             logic=self.logic,
             view_provider=self._get_module_view,
             categories=self.categories,
+            login_view=self.login_coordinator.get_main_view(),
+            dashboard_provider=self._get_dashboard_view,
+            on_dashboard_action=self._handle_dashboard_action,
+            on_user_menu_action=self._handle_user_menu_action,
+            identity_provider=self._current_identity,
         )
 
         self.logic.on_change = self.view.render
 
-        # 4. Tampilkan kerangka UI lebih dulu (tanpa menyentuh database),
+        # 5. Tampilkan kerangka UI lebih dulu (tanpa menyentuh database),
         #    lalu buka koneksi di background agar jendela langsung muncul.
         self.page.add(self.get_view())
         self._schedule_bootstrap()
+
+    # ------------------------------------------------------------------
+    # Authentication gate
+    # ------------------------------------------------------------------
+    def _handle_login_success(self, user: User) -> None:
+        """Unlock the navigation and show the dashboard of the user's role."""
+        # Drop any dashboard built for a previous session/role.
+        self._dashboard_coordinator = None
+        self._dashboard_view = None
+        self.logic.set_current_user(user)
+
+    # ------------------------------------------------------------------
+    # Dashboard
+    # ------------------------------------------------------------------
+    def _get_dashboard_view(self) -> ft.Control:
+        """Build (once per session) and return the role dashboard view."""
+        if self._dashboard_view is None:
+            self._dashboard_coordinator = DashboardCoordinator(
+                page=self.page,
+                user=self.logic.state.current_user,
+                on_action=self._handle_dashboard_action,
+            )
+            self._dashboard_view = self._dashboard_coordinator.get_main_view()
+        return self._dashboard_view
+
+    def _handle_dashboard_action(self, action: DashboardAction) -> None:
+        """Navigate to the module behind a dashboard shortcut."""
+        if not self.logic.open_module(action.category_id, action.module_id):
+            logging.getLogger(__name__).warning(
+                "Dashboard shortcut target not found: %s/%s",
+                action.category_id,
+                action.module_id,
+            )
+
+    # ------------------------------------------------------------------
+    # Account menu (top bar chip dropdown)
+    # ------------------------------------------------------------------
+    def _current_identity(self) -> tuple[str, str]:
+        """Return the signed-in user's display name and role name."""
+        if self.logic.state.current_user is None:
+            # Never leak the previous user's identity once the shell locks.
+            return "", ""
+        login_state = self.login_coordinator.state
+        return (
+            login_state.authenticated_user_name,
+            login_state.authenticated_role_name,
+        )
+
+    def _handle_user_menu_action(self, action: str) -> None:
+        if action == ACTION_LOGOUT:
+            self._logout()
+        elif action == ACTION_CHANGE_PASSWORD:
+            self._open_change_password_dialog()
+
+    def _logout(self) -> None:
+        """Close the session and drop every cached view of the previous user."""
+        self.login_coordinator.logic.handle_logout()
+
+        # Module views may hold data loaded for the previous user.
+        self._module_views.clear()
+        self._module_instances.clear()
+        self._last_viewed_id = None
+        self._dashboard_view = None
+        self._dashboard_coordinator = None
+
+        self.logic.logout()
+
+    def _open_change_password_dialog(self) -> None:
+        if self.logic.state.current_user is None:
+            return
+
+        dialog = ChangePasswordDialog(
+            page=self.page,
+            on_submit=self.login_coordinator.logic.change_password,
+            on_success=self._notify_password_changed,
+        )
+        self.page.show_dialog(dialog)
+
+    def _notify_password_changed(self) -> None:
+        self.page.show_dialog(
+            ft.SnackBar(content=ft.Text("Password berhasil diubah."))
+        )
+
 
     # ------------------------------------------------------------------
     # Bootstrap
@@ -111,6 +219,26 @@ class AppMainCoordinator:
     # ------------------------------------------------------------------
     # Category registry
     # ------------------------------------------------------------------
+    def _validate_permission_catalog(self) -> None:
+        """Warn when navigation modules and the permission catalog drift apart."""
+        logger = logging.getLogger(__name__)
+        nav_ids = {module.id for category in self.categories for module in category.modules}
+        catalog_ids = set(MODULE_BY_ID)
+
+        missing = sorted(nav_ids - catalog_ids)
+        if missing:
+            logger.warning(
+                "Modules without permission catalog entries: %s",
+                ", ".join(missing),
+            )
+
+        orphan = sorted(catalog_ids - nav_ids)
+        if orphan:
+            logger.warning(
+                "Permission catalog entries without a navigation module: %s",
+                ", ".join(orphan),
+            )
+
     def _build_categories(self) -> List[AppCategory]:
         """Kelompokkan modul ke dalam kategori navigasi (lazy factories)."""
         return [
@@ -241,10 +369,6 @@ class AppMainCoordinator:
                     self._spec(
                         "role_manager", "Role & Permission",
                         ft.Icons.BADGE, RoleCoordinator,
-                    ),
-                    self._spec(
-                        "login", "Login",
-                        ft.Icons.LOCK, LoginCoordinator,
                     ),
                 ],
             ),

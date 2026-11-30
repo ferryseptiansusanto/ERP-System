@@ -4,7 +4,7 @@ from core.theme import AppColors, get_app_theme
 from modules.app_main.app_main_coordinator import AppMainCoordinator
 
 def main(page: ft.Page):
-    page.title = "Flet 100% Tutorial"
+    page.title = "ERP System by Feso"
     page.theme = get_app_theme()
     page.bgcolor = AppColors.PAGE_BG
     page.window.width = 900
