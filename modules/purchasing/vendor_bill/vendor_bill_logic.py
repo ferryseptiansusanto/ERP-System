@@ -1,5 +1,6 @@
 # ---- file: modules/purchasing/vendor_bill/vendor_bill_logic.py ----
 from __future__ import annotations
+from uuid import UUID
 
 import logging
 from datetime import date
@@ -69,9 +70,9 @@ class VendorBillLogic(BaseLogic):
         code: str,
         bill_date: str,
         due_date: str,
-        vendor_id: int,
+        vendor_id: Optional[UUID],
         note: str,
-        lines: List[Tuple[int, str, str, str]],
+        lines: List[Tuple[Optional[UUID], str, str, str]],
     ) -> None:
         code = code.strip()
         note = note.strip()
@@ -111,7 +112,7 @@ class VendorBillLogic(BaseLogic):
 
         self._mutate(mutate, f"Vendor bill '{code}' berhasil dibuat.")
 
-    def delete_bill(self, bill_id: int) -> None:
+    def delete_bill(self, bill_id: UUID) -> None:
         def mutate(session: Session) -> None:
             bill = self._get_bill(session, bill_id)
             session.delete(bill)
@@ -150,18 +151,18 @@ class VendorBillLogic(BaseLogic):
             for product in load_products(session)
         ]
 
-    def _get_bill(self, session: Session, bill_id: int) -> VendorBill:
+    def _get_bill(self, session: Session, bill_id: UUID) -> VendorBill:
         bill = session.get(VendorBill, bill_id)
         if bill is None:
             raise ValueError("Vendor bill tidak ditemukan.")
         return bill
 
     def _parse_lines(
-        self, session: Session, lines: List[Tuple[int, str, str, str]]
-    ) -> List[Tuple[int, str, Decimal, Decimal]]:
+        self, session: Session, lines: List[Tuple[Optional[UUID], str, str, str]]
+    ) -> List[Tuple[Optional[UUID], str, Decimal, Decimal]]:
         if not lines:
             raise ValueError("Minimal satu baris produk wajib diisi.")
-        parsed: List[Tuple[int, str, Decimal, Decimal]] = []
+        parsed: List[Tuple[UUID, str, Decimal, Decimal]] = []
         for product_id, description, raw_quantity, raw_price in lines:
             if not product_id:
                 raise ValueError("Produk pada baris wajib dipilih.")

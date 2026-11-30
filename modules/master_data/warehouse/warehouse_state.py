@@ -1,5 +1,6 @@
 # ---- file: modules/master_data/warehouse/warehouse_state.py ----
 from __future__ import annotations
+from uuid import UUID
 
 from dataclasses import dataclass, field
 from typing import List
@@ -9,7 +10,7 @@ from typing import List
 class CompanyOption:
     """Lightweight snapshot of a company for UI rendering."""
 
-    id: int
+    id: UUID
     code: str
     name: str
 
@@ -18,10 +19,10 @@ class CompanyOption:
 class WarehouseSnapshot:
     """Lightweight snapshot of a warehouse for UI rendering."""
 
-    id: int
+    id: UUID
     code: str
     name: str
-    company_id: int
+    company_id: UUID
     company_name: str
     is_active: bool
 

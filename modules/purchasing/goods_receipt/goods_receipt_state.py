@@ -1,5 +1,6 @@
 # ---- file: modules/purchasing/goods_receipt/goods_receipt_state.py ----
 from __future__ import annotations
+from uuid import UUID
 
 from dataclasses import dataclass, field
 from typing import List
@@ -15,7 +16,7 @@ from modules.purchasing.purchasing_options import (
 class GoodsReceiptSnapshot:
     """Lightweight snapshot of a goods receipt for UI rendering."""
 
-    id: int
+    id: UUID
     code: str
     receipt_date: str
     vendor_name: str

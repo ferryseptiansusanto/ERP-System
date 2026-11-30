@@ -1,9 +1,10 @@
 # ---- file: modules/sales/delivery_order/delivery_order_logic.py ----
 from __future__ import annotations
+from uuid import UUID
 
 import logging
 from decimal import Decimal
-from typing import Callable, List, Tuple
+from typing import Callable, List, Tuple, Optional
 
 from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
@@ -78,10 +79,10 @@ class DeliveryOrderLogic(BaseLogic):
         self,
         code: str,
         delivery_date: str,
-        customer_id: int,
-        warehouse_id: int,
+        customer_id: Optional[UUID],
+        warehouse_id: Optional[UUID],
         note: str,
-        lines: List[Tuple[int, str]],
+        lines: List[Tuple[Optional[UUID], str]],
     ) -> None:
         code = code.strip()
         note = note.strip()
@@ -119,7 +120,7 @@ class DeliveryOrderLogic(BaseLogic):
 
         self._mutate(mutate, f"Delivery order '{code}' berhasil dibuat.")
 
-    def validate_order(self, order_id: int) -> None:
+    def validate_order(self, order_id: UUID) -> None:
         """Process a draft delivery order and create a stock move (OUT)."""
 
         def mutate(session: Session) -> None:
@@ -156,7 +157,7 @@ class DeliveryOrderLogic(BaseLogic):
 
         self._mutate(mutate, "Delivery order berhasil diproses.")
 
-    def delete_order(self, order_id: int) -> None:
+    def delete_order(self, order_id: UUID) -> None:
         def mutate(session: Session) -> None:
             order = self._get_order(session, order_id)
             if order.status == DocumentStatus.DONE:
@@ -206,18 +207,18 @@ class DeliveryOrderLogic(BaseLogic):
             for warehouse in load_warehouses(session)
         ]
 
-    def _get_order(self, session: Session, order_id: int) -> DeliveryOrder:
+    def _get_order(self, session: Session, order_id: UUID) -> DeliveryOrder:
         order = session.get(DeliveryOrder, order_id)
         if order is None:
             raise ValueError("Delivery order tidak ditemukan.")
         return order
 
     def _parse_lines(
-        self, session: Session, lines: List[Tuple[int, str]]
-    ) -> List[Tuple[int, Decimal]]:
+        self, session: Session, lines: List[Tuple[Optional[UUID], str]]
+    ) -> List[Tuple[Optional[UUID], Decimal]]:
         if not lines:
             raise ValueError("Minimal satu baris produk wajib diisi.")
-        parsed: List[Tuple[int, Decimal]] = []
+        parsed: List[Tuple[UUID, Decimal]] = []
         for product_id, raw_quantity in lines:
             if not product_id:
                 raise ValueError("Produk pada baris wajib dipilih.")

@@ -7,12 +7,28 @@ from typing import Dict, List
 
 import flet as ft
 
-from core.database import warm_up_database
+from core.database import get_db_session, warm_up_database
 from core.module_catalog import MODULE_BY_ID
-from model.models import User
+from model.models import (
+    Branch,
+    Company,
+    User,
+    UserAssignment,
+    UserAssignmentBranch,
+    UserAssignmentRole,
+    UserBranchAccess,
+    UserCompanyAccess,
+)
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import joinedload, selectinload
 
 from modules.app_main.app_main_logic import AppMainLogic
-from modules.app_main.app_main_state import AppCategory, AppMainState, ModuleSpec
+from modules.app_main.app_main_state import (
+    AppCategory,
+    AppMainState,
+    LocationOption,
+    ModuleSpec,
+)
 from modules.app_main.app_main_view import AppMainView
 from modules.app_main.change_password_dialog import ChangePasswordDialog
 from modules.app_main.layout import ACTION_CHANGE_PASSWORD, ACTION_LOGOUT
@@ -36,6 +52,7 @@ from modules.inventory.stock_opname.stock_opname_coordinator import (
     StockOpnameCoordinator,
 )
 from modules.login.login_coordinator import LoginCoordinator
+from modules.master_data.company.company_coordinator import CompanyCoordinator
 from modules.master_data.contact.contact_coordinator import ContactCoordinator
 from modules.master_data.product.product_coordinator import ProductCoordinator
 from modules.master_data.uom.uom_coordinator import UomCoordinator
@@ -101,6 +118,7 @@ class AppMainCoordinator:
             dashboard_provider=self._get_dashboard_view,
             on_dashboard_action=self._handle_dashboard_action,
             on_user_menu_action=self._handle_user_menu_action,
+            on_location_change=self._handle_location_change,
             identity_provider=self._current_identity,
         )
 
@@ -119,7 +137,265 @@ class AppMainCoordinator:
         # Drop any dashboard built for a previous session/role.
         self._dashboard_coordinator = None
         self._dashboard_view = None
+        try:
+            options, default_key = self._load_location_options(user)
+            self.state.location_error_message = ""
+        except SQLAlchemyError:
+            logging.getLogger(__name__).exception(
+                "Failed to load user company and branch assignments"
+            )
+            options, default_key = [], None
+            self.state.location_error_message = (
+                "Gagal memuat penugasan perusahaan dan cabang."
+            )
+        self.logic.set_location_options(options, default_key)
         self.logic.set_current_user(user)
+
+    def _handle_location_change(self, key: str) -> None:
+        previous_key = self.state.active_location_key
+        if not self.logic.select_location(key) or previous_key == key:
+            return
+        for coordinator in self._module_instances.values():
+            refresh = getattr(getattr(coordinator, "logic", None), "refresh", None)
+            if callable(refresh):
+                refresh()
+
+    def _load_location_options(
+        self, user: User
+    ) -> tuple[List[LocationOption], str | None]:
+        options: List[LocationOption] = []
+        default_key: str | None = None
+        is_superadmin = user.is_superadmin or user.is_superuser
+        with get_db_session() as session:
+            companies = (
+                session.query(Company)
+                .filter(Company.is_active.is_(True))
+                .order_by(Company.name)
+                .all()
+            )
+            company_by_id = {company.id: company for company in companies}
+            if is_superadmin:
+                assignments = []
+                company_ids = list(company_by_id)
+                current_assignment_levels: List[int] = []
+            else:
+                assignments = (
+                    session.query(UserAssignment)
+                    .options(
+                        joinedload(UserAssignment.company),
+                        selectinload(UserAssignment.branches).joinedload(
+                            UserAssignmentBranch.branch
+                        ),
+                        selectinload(UserAssignment.roles).joinedload(
+                            UserAssignmentRole.role
+                        ),
+                    )
+                    .filter(UserAssignment.user_id == user.id)
+                    .all()
+                )
+                company_ids = []
+                for assignment in assignments:
+                    if assignment.company_id not in company_by_id:
+                        continue
+                    if assignment.company_id not in company_ids:
+                        company_ids.append(assignment.company_id)
+
+                current_assignment_levels = [
+                    link.role.hierarchy_level
+                    for assignment in assignments
+                    for link in assignment.roles
+                    if link.role is not None
+                ]
+                legacy_company_ids = (
+                    [
+                        company_id
+                        for (company_id,) in session.query(
+                            UserCompanyAccess.company_id
+                        ).filter(UserCompanyAccess.user_id == user.id)
+                    ]
+                    if user.role is None or user.role.hierarchy_level <= 2
+                    else []
+                )
+                legacy_branch_ids = [
+                    branch_id
+                    for (branch_id,) in session.query(UserBranchAccess.branch_id)
+                    .filter(UserBranchAccess.user_id == user.id)
+                    .all()
+                ]
+                for company_id in legacy_company_ids:
+                    if company_id in company_by_id and company_id not in company_ids:
+                        company_ids.append(company_id)
+                if legacy_branch_ids:
+                    legacy_branch_company_ids = [
+                        company_id
+                        for (company_id,) in session.query(Branch.company_id).filter(
+                            Branch.id.in_(legacy_branch_ids)
+                        )
+                    ]
+                    for company_id in legacy_branch_company_ids:
+                        if (
+                            company_id in company_by_id
+                            and company_id not in company_ids
+                        ):
+                            company_ids.append(company_id)
+
+            role_levels = current_assignment_levels if not is_superadmin else []
+            role_scope_types = [
+                link.role.scope_type
+                for assignment in assignments
+                for link in assignment.roles
+                if link.role is not None
+            ]
+            if user.role is not None:
+                role_levels.append(user.role.hierarchy_level)
+                role_scope_types.append(user.role.scope_type)
+            role_level = min(role_levels, default=4)
+            is_holding_admin = is_superadmin or (
+                role_level == 1
+                and "GLOBAL" in role_scope_types
+            )
+            if is_holding_admin:
+                options.append(
+                    LocationOption(
+                        key="all-companies",
+                        company_id=None,
+                        branch_id=None,
+                        label="Semua PT (Konsolidasi Grup)",
+                        is_consolidated=True,
+                    )
+                )
+                company_ids = list(company_by_id)
+            for company_id in company_ids:
+                company = company_by_id[company_id]
+                matching_assignment = next(
+                    (
+                        assignment
+                        for assignment in assignments
+                        if assignment.company_id == company_id
+                    ),
+                    None,
+                )
+                company_role_levels = (
+                    [
+                        link.role.hierarchy_level
+                        for link in matching_assignment.roles
+                        if link.role is not None
+                    ]
+                    if matching_assignment is not None
+                    else []
+                )
+                company_role_scopes = (
+                    [
+                        link.role.scope_type
+                        for link in matching_assignment.roles
+                        if link.role is not None
+                    ]
+                    if matching_assignment is not None
+                    else []
+                )
+                if user.role is not None:
+                    company_role_levels.append(user.role.hierarchy_level)
+                    company_role_scopes.append(user.role.scope_type)
+                company_role_level = min(company_role_levels, default=4)
+                company_holding_admin = is_holding_admin or (
+                    company_role_level == 1 and "GLOBAL" in company_role_scopes
+                )
+                all_branches = company_holding_admin or (
+                    matching_assignment is not None
+                    and matching_assignment.is_all_branches
+                )
+                if company_role_level >= 3 and not company_holding_admin:
+                    all_branches = False
+                legacy_company_access = (
+                    session.query(UserCompanyAccess.id)
+                    .filter(
+                        UserCompanyAccess.user_id == user.id,
+                        UserCompanyAccess.company_id == company_id,
+                    )
+                    .first()
+                    if company_role_level <= 2 or company_holding_admin
+                    else None
+                )
+                if legacy_company_access:
+                    all_branches = True
+
+                can_consolidate = company_holding_admin or (
+                    company_role_level <= 2 and all_branches
+                )
+
+                branches = (
+                    session.query(Branch)
+                    .filter(
+                        Branch.company_id == company_id,
+                        Branch.is_active.is_(True),
+                    )
+                    .order_by(Branch.name)
+                    .all()
+                )
+                if matching_assignment is not None and not all_branches:
+                    assigned_ids = {
+                        item.branch_id for item in matching_assignment.branches
+                    }
+                    branches = [
+                        branch for branch in branches if branch.id in assigned_ids
+                    ]
+                if matching_assignment is None and not all_branches:
+                    legacy_branch_ids = {
+                        branch_id
+                        for (branch_id,) in session.query(UserBranchAccess.branch_id)
+                        .join(Branch, UserBranchAccess.branch_id == Branch.id)
+                        .filter(
+                            UserBranchAccess.user_id == user.id,
+                            Branch.company_id == company_id,
+                        )
+                        .all()
+                    }
+                    branches = [
+                        branch for branch in branches if branch.id in legacy_branch_ids
+                    ]
+
+                consolidation_key = f"company:{company_id}:all"
+                if can_consolidate:
+                    options.append(
+                        LocationOption(
+                            key=consolidation_key,
+                            company_id=company_id,
+                            branch_id=None,
+                            label=f"{company.name} — Semua Cabang",
+                            is_consolidated=True,
+                        )
+                    )
+                for branch in branches:
+                    key = f"branch:{branch.id}"
+                    options.append(
+                        LocationOption(
+                            key=key,
+                            company_id=company_id,
+                            branch_id=branch.id,
+                            label=f"{company.name} — {branch.name}",
+                        )
+                    )
+                    if (
+                        default_key is None
+                        and matching_assignment is not None
+                        and matching_assignment.is_default
+                        and matching_assignment.default_branch_id == branch.id
+                    ):
+                        default_key = key
+                if matching_assignment is not None and matching_assignment.is_default:
+                    if (
+                        matching_assignment.default_branch_id is None
+                        and can_consolidate
+                    ):
+                        default_key = consolidation_key
+                    elif default_key is None and branches:
+                        default_key = f"branch:{branches[0].id}"
+
+        if default_key is None and len(options) > 1:
+            default_key = options[0].key
+        elif default_key is None and options:
+            default_key = options[0].key
+        return options, default_key
 
     # ------------------------------------------------------------------
     # Dashboard
@@ -247,6 +523,15 @@ class AppMainCoordinator:
                 title="Master Data",
                 icon=ft.Icons.DATASET,
                 modules=[
+                    ModuleSpec(
+                        id="master_data_company",
+                        title="Perusahaan",
+                        icon=ft.Icons.BUSINESS,
+                        factory=lambda: CompanyCoordinator(
+                            page=self.page,
+                            current_user=self.logic.state.current_user,
+                        ),
+                    ),
                     self._spec(
                         "master_data_contact", "Kontak",
                         ft.Icons.CONTACTS, ContactCoordinator,
@@ -362,9 +647,14 @@ class AppMainCoordinator:
                         "plugin_manager", "Plugin Manager",
                         ft.Icons.EXTENSION, PluginCoordinator,
                     ),
-                    self._spec(
-                        "user_manager", "Manajemen User",
-                        ft.Icons.PEOPLE, UserCoordinator,
+                    ModuleSpec(
+                        id="user_manager",
+                        title="Manajemen User",
+                        icon=ft.Icons.PEOPLE,
+                        factory=lambda: UserCoordinator(
+                            page=self.page,
+                            current_user=self.logic.state.current_user,
+                        ),
                     ),
                     self._spec(
                         "role_manager", "Role & Permission",

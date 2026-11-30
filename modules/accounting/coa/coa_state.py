@@ -1,5 +1,6 @@
 # ---- file: modules/accounting/coa/coa_state.py ----
 from __future__ import annotations
+from uuid import UUID
 
 from dataclasses import dataclass, field
 from typing import List, Optional
@@ -9,7 +10,7 @@ from typing import List, Optional
 class AccountSnapshot:
     """Lightweight snapshot of a chart of accounts entry for UI rendering."""
 
-    id: int
+    id: UUID
     code: str
     name: str
     account_type: str

@@ -1,12 +1,41 @@
 from __future__ import annotations
+from uuid import UUID
 
-from typing import List, Optional
+from dataclasses import dataclass
+from typing import Callable, List, Optional
 
 import flet as ft
 from core.theme import AppColors
 
 from modules.user_manager.user_logic import UserLogic
-from modules.user_manager.user_state import UserItem, UserState
+from modules.user_manager.user_state import (
+    AssignmentData,
+    AssignmentInput,
+    PermissionOverrideData,
+    PermissionOverrideInput,
+    UserEditorData,
+    UserItem,
+    UserState,
+)
+
+
+@dataclass
+class _AssignmentEditor:
+    company: ft.Dropdown
+    all_branches: ft.Checkbox
+    branch_list: ft.Column
+    branch_checks: dict[UUID, ft.Checkbox]
+    role_checks: dict[UUID, ft.Checkbox]
+    is_default: ft.Checkbox
+    default_branch: ft.Dropdown
+    container: ft.Container
+
+
+@dataclass
+class _PermissionOverrideEditor:
+    permission: ft.Dropdown
+    effect: ft.Dropdown
+    container: ft.Control
 
 
 class UserView(ft.Container):
@@ -211,122 +240,236 @@ class UserView(ft.Container):
     # ------------------------------------------------------------------
     # Action handlers
     # ------------------------------------------------------------------
-    def _on_assign_role(self, user_id: int, value: str) -> None:
-        role_id: Optional[int] = int(value) if value else None
+    def _on_assign_role(self, user_id: UUID, value: str) -> None:
+        role_id: Optional[UUID] = UUID(value) if value else None
         self.logic.assign_role(user_id, role_id)
 
     def _open_create_dialog(self) -> None:
+        self._open_user_editor()
+
+    def _open_edit_dialog(self, user: UserItem) -> None:
+        self._open_user_editor(user)
+
+    def _open_user_editor(self, user: Optional[UserItem] = None) -> None:
+        try:
+            editor_data = self.logic.load_editor_data(user.id if user else None)
+        except Exception as exc:
+            self.state.error_message = str(exc) or "Gagal memuat data penugasan."
+            self.render()
+            return
+
         username_field = ft.TextField(
             label="Username",
             prefix_icon=ft.Icons.PERSON,
+            value=user.username if user else None,
+            disabled=user is not None,
             border=ft.OutlineInputBorder(),
         )
         full_name_field = ft.TextField(
-            label="Nama Lengkap", border=ft.OutlineInputBorder()
+            label="Nama Lengkap",
+            value=user.full_name if user else None,
+            border=ft.OutlineInputBorder(),
         )
-        email_field = ft.TextField(label="Email", border=ft.OutlineInputBorder())
+        email_field = ft.TextField(
+            label="Email",
+            value=user.email if user else None,
+            border=ft.OutlineInputBorder(),
+        )
         password_field = ft.TextField(
             label="Password",
             password=True,
             can_reveal_password=True,
+            visible=user is None,
             border=ft.OutlineInputBorder(),
-        )
-        role_dropdown = ft.Dropdown(
-            label="Role", options=self._role_options(), border=ft.OutlineInputBorder()
-        )
-        active_switch = ft.Switch(label="Aktif", value=True)
-        error_text = ft.Text("", color=AppColors.ERROR, size=12)
-
-        def save(_: ft.ControlEvent) -> None:
-            self.logic.create_user(
-                username=username_field.value or "",
-                email=email_field.value or "",
-                full_name=full_name_field.value or "",
-                password=password_field.value or "",
-                role_id=int(role_dropdown.value) if role_dropdown.value else None,
-                is_active=active_switch.value,
-            )
-            if self.state.error_message:
-                error_text.value = self.state.error_message
-                dialog.update()
-            else:
-                self._close_dialog()
-
-        dialog = ft.AlertDialog(
-            modal=True,
-            title=ft.Text("Tambah User"),
-            content=ft.Column(
-                tight=True,
-                width=360,
-                spacing=12,
-                controls=[
-                    username_field,
-                    full_name_field,
-                    email_field,
-                    password_field,
-                    role_dropdown,
-                    active_switch,
-                    error_text,
-                ],
-            ),
-            actions=[
-                ft.Button(
-                    content=ft.Text("Batal"), on_click=lambda _: self._close_dialog()
-                ),
-                ft.Button(
-                    content=ft.Text("Simpan"),
-                    bgcolor=AppColors.PRIMARY,
-                    color=AppColors.TEXT_ON_DARK,
-                    on_click=save,
-                ),
-            ],
-        )
-        self._page.show_dialog(dialog)
-
-    def _open_edit_dialog(self, user: UserItem) -> None:
-        full_name_field = ft.TextField(
-            label="Nama Lengkap", value=user.full_name, border=ft.OutlineInputBorder()
-        )
-        email_field = ft.TextField(
-            label="Email", value=user.email, border=ft.OutlineInputBorder()
         )
         role_dropdown = ft.Dropdown(
             label="Role",
             options=self._role_options(),
-            value=str(user.role_id) if user.role_id is not None else None,
+            value=(
+                str(user.role_id)
+                if user and user.role_id is not None
+                else None
+            ),
             border=ft.OutlineInputBorder(),
         )
-        active_switch = ft.Switch(label="Aktif", value=user.is_active)
+        active_switch = ft.Switch(
+            label="Aktif", value=user.is_active if user else True
+        )
         error_text = ft.Text("", color=AppColors.ERROR, size=12)
+        assignment_panels: List[_AssignmentEditor] = []
+        override_panels: List[_PermissionOverrideEditor] = []
+        assignment_column = ft.Column(spacing=10)
+        override_column = ft.Column(spacing=8)
+        dialog: Optional[ft.AlertDialog] = None
+
+        def update_dialog() -> None:
+            if dialog is not None:
+                try:
+                    dialog.update()
+                except RuntimeError:
+                    pass
+
+        def add_assignment(
+            _: Optional[ft.ControlEvent] = None,
+            data: Optional[AssignmentData] = None,
+        ) -> None:
+            panel = self._build_assignment_editor(
+                editor_data,
+                data,
+                on_remove=lambda: remove_assignment(panel),
+            )
+            assignment_panels.append(panel)
+            assignment_column.controls.append(panel.container)
+            update_dialog()
+
+        def remove_assignment(panel: _AssignmentEditor) -> None:
+            if panel in assignment_panels:
+                assignment_panels.remove(panel)
+                assignment_column.controls.remove(panel.container)
+                update_dialog()
+
+        def add_override(
+            _: Optional[ft.ControlEvent] = None,
+            data: Optional[PermissionOverrideData] = None,
+        ) -> None:
+            panel = self._build_override_editor(
+                editor_data,
+                data,
+                on_remove=lambda: remove_override(panel),
+            )
+            override_panels.append(panel)
+            override_column.controls.append(panel.container)
+            update_dialog()
+
+        def remove_override(panel: _PermissionOverrideEditor) -> None:
+            if panel in override_panels:
+                override_panels.remove(panel)
+                override_column.controls.remove(panel.container)
+                update_dialog()
+
+        for assignment_data in editor_data.assignments:
+            add_assignment(data=assignment_data)
+        for override_data in editor_data.permission_overrides:
+            add_override(data=override_data)
+
+        assignment_section = ft.Column(
+            spacing=8,
+            controls=[
+                ft.Row(
+                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                    controls=[
+                        ft.Text(
+                            "Penugasan Perusahaan",
+                            size=15,
+                            weight=ft.FontWeight.BOLD,
+                        ),
+                        ft.TextButton(
+                            "Tambah Perusahaan",
+                            icon=ft.Icons.ADD,
+                            on_click=add_assignment,
+                        ),
+                    ],
+                ),
+                assignment_column,
+                ft.Text(
+                    "Pilih satu penugasan default dan cabang default untuk "
+                    "konteks awal.",
+                    size=11,
+                    color=AppColors.TEXT_MUTED,
+                ),
+            ],
+        )
+        override_section = ft.Column(
+            spacing=8,
+            controls=[
+                ft.Row(
+                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                    controls=[
+                        ft.Text(
+                            "Override Permission Langsung (Opsional)",
+                            size=15,
+                            weight=ft.FontWeight.BOLD,
+                        ),
+                        ft.TextButton(
+                            "Tambah Override",
+                            icon=ft.Icons.ADD,
+                            on_click=add_override,
+                        ),
+                    ],
+                ),
+                override_column,
+                ft.Text(
+                    "ALLOW memberi izin langsung; DENY menolak izin langsung.",
+                    size=11,
+                    color=AppColors.TEXT_MUTED,
+                ),
+            ],
+        )
 
         def save(_: ft.ControlEvent) -> None:
-            self.logic.update_user(
-                user_id=user.id,
-                full_name=full_name_field.value or "",
-                email=email_field.value or "",
-                role_id=int(role_dropdown.value) if role_dropdown.value else None,
-                is_active=active_switch.value,
-            )
+            try:
+                assignments = self._collect_assignments(assignment_panels)
+                permission_overrides = self._collect_overrides(override_panels)
+                if user is None:
+                    self.logic.create_user(
+                        username=username_field.value or "",
+                        email=email_field.value or "",
+                        full_name=full_name_field.value or "",
+                        password=password_field.value or "",
+                        role_id=(
+                            UUID(role_dropdown.value) if role_dropdown.value else None
+                        ),
+                        is_active=active_switch.value,
+                        assignments=assignments,
+                        permission_overrides=permission_overrides,
+                    )
+                else:
+                    self.logic.update_user(
+                        user_id=user.id,
+                        full_name=full_name_field.value or "",
+                        email=email_field.value or "",
+                        role_id=(
+                            UUID(role_dropdown.value) if role_dropdown.value else None
+                        ),
+                        is_active=active_switch.value,
+                        assignments=assignments,
+                        permission_overrides=permission_overrides,
+                    )
+            except ValueError as exc:
+                error_text.value = str(exc)
+                update_dialog()
+                return
             if self.state.error_message:
                 error_text.value = self.state.error_message
-                dialog.update()
+                update_dialog()
             else:
                 self._close_dialog()
 
         dialog = ft.AlertDialog(
             modal=True,
-            title=ft.Text(f"Ubah User: {user.username}"),
-            content=ft.Column(
-                tight=True,
-                width=360,
-                spacing=12,
-                controls=[
-                    full_name_field,
-                    email_field,
-                    role_dropdown,
-                    active_switch,
-                    error_text,
-                ],
+            title=ft.Text(
+                f"Ubah User: {user.username}" if user else "Tambah User"
+            ),
+            content=ft.Container(
+                width=760,
+                height=680,
+                content=ft.Column(
+                    scroll=ft.ScrollMode.AUTO,
+                    spacing=12,
+                    controls=[
+                        username_field,
+                        full_name_field,
+                        email_field,
+                        password_field,
+                        role_dropdown,
+                        active_switch,
+                        ft.Divider(),
+                        assignment_section,
+                        ft.Divider(),
+                        override_section,
+                        error_text,
+                    ],
+                ),
             ),
             actions=[
                 ft.Button(
@@ -341,6 +484,254 @@ class UserView(ft.Container):
             ],
         )
         self._page.show_dialog(dialog)
+
+    def _build_assignment_editor(
+        self,
+        data: UserEditorData,
+        assignment: Optional[AssignmentData],
+        on_remove: Callable[[], None],
+    ) -> _AssignmentEditor:
+        company = ft.Dropdown(
+            label="Perusahaan",
+            options=[
+                ft.dropdown.Option(key=str(item.id), text=item.name)
+                for item in data.companies
+            ],
+            value=str(assignment.company_id) if assignment else None,
+            expand=True,
+        )
+        all_branches = ft.Checkbox(
+            label="Semua cabang",
+            value=assignment.is_all_branches if assignment else False,
+        )
+        branch_list = ft.Column(spacing=2)
+        branch_checks: dict[UUID, ft.Checkbox] = {}
+        role_checks = {
+            role.id: ft.Checkbox(
+                label=role.name,
+                value=bool(assignment and role.id in assignment.role_ids),
+            )
+            for role in self.state.roles
+        }
+        is_default = ft.Checkbox(
+            label="Penugasan default",
+            value=assignment.is_default if assignment else False,
+        )
+        default_branch = ft.Dropdown(
+            label="Cabang default",
+            value=(
+                str(assignment.default_branch_id)
+                if assignment and assignment.default_branch_id
+                else None
+            ),
+            expand=True,
+        )
+        panel = _AssignmentEditor(
+            company=company,
+            all_branches=all_branches,
+            branch_list=branch_list,
+            branch_checks=branch_checks,
+            role_checks=role_checks,
+            is_default=is_default,
+            default_branch=default_branch,
+            container=ft.Container(),
+        )
+
+        def refresh_branches(_: Optional[ft.ControlEvent] = None) -> None:
+            selected = (
+                set(assignment.branch_ids)
+                if assignment and company.value == str(assignment.company_id)
+                else set()
+            )
+            branches = [
+                branch
+                for branch in data.branches
+                if str(branch.company_id) == company.value
+            ]
+            branch_checks.clear()
+            branch_list.controls = []
+            for branch in branches:
+                checkbox = ft.Checkbox(
+                    label=branch.name,
+                    value=branch.id in selected,
+                )
+                checkbox.on_change = (
+                    lambda _, p=panel: self._refresh_default_branches(p, data)
+                )
+                branch_checks[branch.id] = checkbox
+                branch_list.controls.append(checkbox)
+            branch_list.visible = not all_branches.value
+            self._refresh_default_branches(panel, data)
+
+        def toggle_all_branches(_: ft.ControlEvent) -> None:
+            branch_list.visible = not all_branches.value
+            self._refresh_default_branches(panel, data)
+
+        def toggle_default(_: ft.ControlEvent) -> None:
+            self._refresh_default_branches(panel, data)
+
+        company.on_select = refresh_branches
+        all_branches.on_change = toggle_all_branches
+        is_default.on_change = toggle_default
+
+        remove_button = ft.IconButton(
+            icon=ft.Icons.DELETE_OUTLINE,
+            tooltip="Hapus penugasan",
+            icon_color=AppColors.DANGER,
+            on_click=lambda _: on_remove(),
+        )
+        panel.container = ft.Container(
+            padding=12,
+            border=ft.Border.all(1, AppColors.CARD_BORDER),
+            border_radius=6,
+            content=ft.Column(
+                spacing=6,
+                controls=[
+                    ft.Row(controls=[company, remove_button]),
+                    all_branches,
+                    ft.Text("Cabang spesifik", size=12, weight=ft.FontWeight.BOLD),
+                    branch_list,
+                    ft.Text(
+                        "Role untuk perusahaan ini",
+                        size=12,
+                        weight=ft.FontWeight.BOLD,
+                    ),
+                    ft.Row(
+                        controls=list(role_checks.values()),
+                        spacing=8,
+                        wrap=True,
+                        run_spacing=2,
+                    ),
+                    is_default,
+                    default_branch,
+                ],
+            ),
+        )
+        refresh_branches()
+        return panel
+
+    def _refresh_default_branches(
+        self, panel: _AssignmentEditor, data: UserEditorData
+    ) -> None:
+        branches = [
+            branch for branch in data.branches
+            if str(branch.company_id) == panel.company.value
+        ]
+        if not panel.all_branches.value:
+            branches = [
+                branch
+                for branch in branches
+                if branch.id in panel.branch_checks
+                and panel.branch_checks[branch.id].value
+            ]
+        options = [
+            ft.dropdown.Option(key=str(branch.id), text=branch.name)
+            for branch in branches
+        ]
+        allowed = {option.key for option in options}
+        if panel.default_branch.value not in allowed:
+            panel.default_branch.value = None
+        panel.default_branch.options = options
+        panel.default_branch.disabled = not panel.is_default.value
+
+    def _build_override_editor(
+        self,
+        data: UserEditorData,
+        override: Optional[PermissionOverrideData],
+        on_remove: Callable[[], None],
+    ) -> _PermissionOverrideEditor:
+        permission = ft.Dropdown(
+            label="Permission",
+            options=[
+                ft.dropdown.Option(
+                    key=str(item.id),
+                    text=f"{item.module_name} · {item.code}",
+                )
+                for item in data.permissions
+            ],
+            value=str(override.permission_id) if override else None,
+            expand=True,
+        )
+        effect = ft.Dropdown(
+            label="Efek",
+            options=[
+                ft.dropdown.Option(key="ALLOW", text="ALLOW"),
+                ft.dropdown.Option(key="DENY", text="DENY"),
+            ],
+            value=override.effect if override else None,
+            width=140,
+        )
+        container = ft.Row(
+            controls=[
+                permission,
+                effect,
+                ft.IconButton(
+                    icon=ft.Icons.DELETE_OUTLINE,
+                    tooltip="Hapus override",
+                    icon_color=AppColors.DANGER,
+                    on_click=lambda _: on_remove(),
+                ),
+            ]
+        )
+        return _PermissionOverrideEditor(
+            permission=permission,
+            effect=effect,
+            container=container,
+        )
+
+    def _collect_assignments(
+        self, panels: List[_AssignmentEditor]
+    ) -> List[AssignmentInput]:
+        assignments: List[AssignmentInput] = []
+        for panel in panels:
+            if not panel.company.value:
+                raise ValueError("Pilih perusahaan untuk setiap penugasan.")
+            if not any(control.value for control in panel.role_checks.values()):
+                raise ValueError("Pilih minimal satu role untuk setiap perusahaan.")
+            branches = [
+                branch_id
+                for branch_id, control in panel.branch_checks.items()
+                if control.value
+            ]
+            assignments.append(
+                AssignmentInput(
+                    company_id=UUID(panel.company.value),
+                    is_all_branches=panel.all_branches.value,
+                    branch_ids=[] if panel.all_branches.value else branches,
+                    role_ids=[
+                        role_id
+                        for role_id, control in panel.role_checks.items()
+                        if control.value
+                    ],
+                    is_default=panel.is_default.value,
+                    default_branch_id=(
+                        UUID(panel.default_branch.value)
+                        if panel.default_branch.value
+                        else None
+                    ),
+                )
+            )
+        return assignments
+
+    @staticmethod
+    def _collect_overrides(
+        panels: List[_PermissionOverrideEditor],
+    ) -> List[PermissionOverrideInput]:
+        overrides: List[PermissionOverrideInput] = []
+        for panel in panels:
+            permission_value = panel.permission.value
+            effect_value = panel.effect.value
+            if not permission_value and not effect_value:
+                continue
+            if not permission_value or not effect_value:
+                raise ValueError("Pilih permission dan efek untuk setiap override.")
+            overrides.append(
+                PermissionOverrideInput(
+                    permission_id=UUID(permission_value),
+                    effect=effect_value,
+                )
+            )
+        return overrides
 
     def _open_password_dialog(self, user: UserItem) -> None:
         password_field = ft.TextField(

@@ -1,5 +1,6 @@
 # ---- file: modules/master_data/warehouse/warehouse_view.py ----
 from __future__ import annotations
+from uuid import UUID
 
 from typing import List, Optional
 
@@ -211,8 +212,8 @@ class WarehouseView(ft.Container):
         return options
 
     @staticmethod
-    def _parse_optional_id(value: Optional[str]) -> Optional[int]:
-        return int(value) if value else None
+    def _parse_optional_id(value: Optional[str]) -> Optional[UUID]:
+        return UUID(value) if value else None
 
     # ------------------------------------------------------------------
     # Dialogs
@@ -232,7 +233,7 @@ class WarehouseView(ft.Container):
             self.logic.create_warehouse(
                 code=code_field.value or "",
                 name=name_field.value or "",
-                company_id=self._parse_optional_id(company_dropdown.value) or 0,
+                company_id=self._parse_optional_id(company_dropdown.value),
                 is_active=active_switch.value,
             )
             if self.state.error_message:
@@ -287,7 +288,7 @@ class WarehouseView(ft.Container):
             self.logic.update_warehouse(
                 warehouse_id=warehouse.id,
                 name=name_field.value or "",
-                company_id=self._parse_optional_id(company_dropdown.value) or 0,
+                company_id=self._parse_optional_id(company_dropdown.value),
                 is_active=active_switch.value,
             )
             if self.state.error_message:

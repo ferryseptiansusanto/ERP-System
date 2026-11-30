@@ -1,9 +1,10 @@
 # ---- file: modules/purchasing/goods_receipt/goods_receipt_logic.py ----
 from __future__ import annotations
+from uuid import UUID
 
 import logging
 from decimal import Decimal
-from typing import Callable, List, Tuple
+from typing import Callable, List, Tuple, Optional
 
 from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
@@ -77,10 +78,10 @@ class GoodsReceiptLogic(BaseLogic):
         self,
         code: str,
         receipt_date: str,
-        vendor_id: int,
-        warehouse_id: int,
+        vendor_id: Optional[UUID],
+        warehouse_id: Optional[UUID],
         note: str,
-        lines: List[Tuple[int, str]],
+        lines: List[Tuple[Optional[UUID], str]],
     ) -> None:
         code = code.strip()
         note = note.strip()
@@ -118,7 +119,7 @@ class GoodsReceiptLogic(BaseLogic):
 
         self._mutate(mutate, f"Goods receipt '{code}' berhasil dibuat.")
 
-    def validate_receipt(self, receipt_id: int) -> None:
+    def validate_receipt(self, receipt_id: UUID) -> None:
         """Process a draft receipt and create a matching stock move (IN)."""
 
         def mutate(session: Session) -> None:
@@ -146,7 +147,7 @@ class GoodsReceiptLogic(BaseLogic):
 
         self._mutate(mutate, "Goods receipt berhasil diproses.")
 
-    def delete_receipt(self, receipt_id: int) -> None:
+    def delete_receipt(self, receipt_id: UUID) -> None:
         def mutate(session: Session) -> None:
             receipt = self._get_receipt(session, receipt_id)
             if receipt.status == DocumentStatus.DONE:
@@ -194,18 +195,18 @@ class GoodsReceiptLogic(BaseLogic):
             for warehouse in load_warehouses(session)
         ]
 
-    def _get_receipt(self, session: Session, receipt_id: int) -> GoodsReceipt:
+    def _get_receipt(self, session: Session, receipt_id: UUID) -> GoodsReceipt:
         receipt = session.get(GoodsReceipt, receipt_id)
         if receipt is None:
             raise ValueError("Goods receipt tidak ditemukan.")
         return receipt
 
     def _parse_lines(
-        self, session: Session, lines: List[Tuple[int, str]]
-    ) -> List[Tuple[int, Decimal]]:
+        self, session: Session, lines: List[Tuple[Optional[UUID], str]]
+    ) -> List[Tuple[Optional[UUID], Decimal]]:
         if not lines:
             raise ValueError("Minimal satu baris produk wajib diisi.")
-        parsed: List[Tuple[int, Decimal]] = []
+        parsed: List[Tuple[UUID, Decimal]] = []
         for product_id, raw_quantity in lines:
             if not product_id:
                 raise ValueError("Produk pada baris wajib dipilih.")

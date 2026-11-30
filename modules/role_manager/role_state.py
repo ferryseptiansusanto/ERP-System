@@ -1,4 +1,5 @@
 from __future__ import annotations
+from uuid import UUID
 
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional
@@ -8,12 +9,14 @@ from typing import Dict, List, Optional
 class RoleItem:
     """Lightweight snapshot of a role for UI rendering."""
 
-    id: int
+    id: UUID
     code: str
     name: str
     description: str
     is_active: bool
     permission_count: int
+    hierarchy_level: int
+    scope_type: str
 
 
 @dataclass(frozen=True)
@@ -23,7 +26,7 @@ class PermissionActionItem:
     key: str
     label: str
     code: str
-    permission_id: Optional[int] = None
+    permission_id: Optional[UUID] = None
     assigned: bool = False
     role_count: int = 0
 

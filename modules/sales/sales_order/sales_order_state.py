@@ -1,5 +1,6 @@
 # ---- file: modules/sales/sales_order/sales_order_state.py ----
 from __future__ import annotations
+from uuid import UUID
 
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -16,7 +17,7 @@ from modules.sales.sales_options import (
 class SalesOrderSnapshot:
     """Lightweight snapshot of a sales order for UI rendering."""
 
-    id: int
+    id: UUID
     code: str
     order_date: str
     customer_name: str

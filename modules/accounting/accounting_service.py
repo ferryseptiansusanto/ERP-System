@@ -1,5 +1,6 @@
 # ---- file: modules/accounting/accounting_service.py ----
 from __future__ import annotations
+from uuid import UUID
 
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
@@ -40,7 +41,7 @@ def parse_date(value: str) -> date:
 
 def get_account_balance(
     session: Session,
-    account_id: int,
+    account_id: UUID,
     as_of: Optional[date] = None,
 ) -> Decimal:
     """Compute the debit/credit balance of an account from posted journal lines.
@@ -78,7 +79,7 @@ def load_accounts(session: Session) -> List[ChartOfAccounts]:
 
 def get_ledger_rows(
     session: Session,
-    account_id: int,
+    account_id: UUID,
     as_of: Optional[date] = None,
 ) -> List[dict]:
     """Return journal lines for an account with a running balance."""

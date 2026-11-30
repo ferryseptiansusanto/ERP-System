@@ -1,5 +1,6 @@
 # ---- file: modules/purchasing/purchase_request/purchase_request_view.py ----
 from __future__ import annotations
+from uuid import UUID
 
 from datetime import date
 from typing import List, Optional
@@ -219,8 +220,8 @@ class PurchaseRequestView(ft.Container):
         ]
 
     @staticmethod
-    def _parse_optional_id(value: Optional[str]) -> Optional[int]:
-        return int(value) if value else None
+    def _parse_optional_id(value: Optional[str]) -> Optional[UUID]:
+        return UUID(value) if value else None
 
     # ------------------------------------------------------------------
     # Dialogs
@@ -253,14 +254,14 @@ class PurchaseRequestView(ft.Container):
         def save(_: ft.ControlEvent) -> None:
             lines = [
                 (
-                    self._parse_optional_id(product_dropdown.value) or 0,
+                    self._parse_optional_id(product_dropdown.value),
                     quantity_field.value or "",
                 )
             ]
             self.logic.create_request(
                 code=code_field.value or "",
                 request_date=date_field.value or "",
-                warehouse_id=self._parse_optional_id(warehouse_dropdown.value) or 0,
+                warehouse_id=self._parse_optional_id(warehouse_dropdown.value),
                 note=note_field.value or "",
                 lines=lines,
             )

@@ -1,5 +1,6 @@
 # ---- file: modules/inventory/stock_move/stock_move_state.py ----
 from __future__ import annotations
+from uuid import UUID
 
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -10,7 +11,7 @@ from typing import List
 class ProductOption:
     """Lightweight snapshot of a product for UI rendering."""
 
-    id: int
+    id: UUID
     sku: str
     name: str
 
@@ -19,7 +20,7 @@ class ProductOption:
 class WarehouseOption:
     """Lightweight snapshot of a warehouse for UI rendering."""
 
-    id: int
+    id: UUID
     code: str
     name: str
 
@@ -28,7 +29,7 @@ class WarehouseOption:
 class StockMoveSnapshot:
     """Lightweight snapshot of a stock move for UI rendering."""
 
-    id: int
+    id: UUID
     code: str
     move_type: str
     warehouse_name: str

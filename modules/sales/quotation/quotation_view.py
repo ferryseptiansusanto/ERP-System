@@ -1,5 +1,6 @@
 # ---- file: modules/sales/quotation/quotation_view.py ----
 from __future__ import annotations
+from uuid import UUID
 
 from datetime import date
 from decimal import Decimal
@@ -233,8 +234,8 @@ class QuotationView(ft.Container):
         ]
 
     @staticmethod
-    def _parse_optional_id(value: Optional[str]) -> Optional[int]:
-        return int(value) if value else None
+    def _parse_optional_id(value: Optional[str]) -> Optional[UUID]:
+        return UUID(value) if value else None
 
     # ------------------------------------------------------------------
     # Dialogs
@@ -278,7 +279,7 @@ class QuotationView(ft.Container):
         def save(_: ft.ControlEvent) -> None:
             lines = [
                 (
-                    self._parse_optional_id(product_dropdown.value) or 0,
+                    self._parse_optional_id(product_dropdown.value),
                     quantity_field.value or "",
                     price_field.value or "",
                 )
@@ -286,7 +287,7 @@ class QuotationView(ft.Container):
             self.logic.create_quotation(
                 code=code_field.value or "",
                 quotation_date=date_field.value or "",
-                customer_id=self._parse_optional_id(customer_dropdown.value) or 0,
+                customer_id=self._parse_optional_id(customer_dropdown.value),
                 warehouse_id=self._parse_optional_id(warehouse_dropdown.value),
                 valid_until=valid_until_field.value or "",
                 note=note_field.value or "",

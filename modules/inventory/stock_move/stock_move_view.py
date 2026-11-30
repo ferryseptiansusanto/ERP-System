@@ -1,5 +1,6 @@
 # ---- file: modules/inventory/stock_move/stock_move_view.py ----
 from __future__ import annotations
+from uuid import UUID
 
 from typing import List, Optional
 
@@ -229,8 +230,8 @@ class StockMoveView(ft.Container):
         ]
 
     @staticmethod
-    def _parse_optional_id(value: Optional[str]) -> Optional[int]:
-        return int(value) if value else None
+    def _parse_optional_id(value: Optional[str]) -> Optional[UUID]:
+        return UUID(value) if value else None
 
     # ------------------------------------------------------------------
     # Dialogs
@@ -284,11 +285,11 @@ class StockMoveView(ft.Container):
         move_type_dropdown.on_select = on_type_change
 
         def save(_: ft.ControlEvent) -> None:
-            lines = [(self._parse_optional_id(product_dropdown.value) or 0, quantity_field.value or "")]
+            lines = [(self._parse_optional_id(product_dropdown.value), quantity_field.value or "")]
             self.logic.create_move(
                 code=code_field.value or "",
                 move_type=move_type_dropdown.value or "",
-                warehouse_id=self._parse_optional_id(warehouse_dropdown.value) or 0,
+                warehouse_id=self._parse_optional_id(warehouse_dropdown.value),
                 destination_warehouse_id=self._parse_optional_id(
                     destination_dropdown.value
                 ),

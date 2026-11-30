@@ -1,5 +1,6 @@
 # ---- file: modules/sales/quotation/quotation_logic.py ----
 from __future__ import annotations
+from uuid import UUID
 
 import logging
 from datetime import date
@@ -75,11 +76,11 @@ class QuotationLogic(BaseLogic):
         self,
         code: str,
         quotation_date: str,
-        customer_id: int,
-        warehouse_id: Optional[int],
+        customer_id: Optional[UUID],
+        warehouse_id: Optional[UUID],
         valid_until: str,
         note: str,
-        lines: List[Tuple[int, str, str]],
+        lines: List[Tuple[Optional[UUID], str, str]],
     ) -> None:
         code = code.strip()
         note = note.strip()
@@ -121,7 +122,7 @@ class QuotationLogic(BaseLogic):
 
         self._mutate(mutate, f"Quotation '{code}' berhasil dibuat.")
 
-    def delete_quotation(self, quotation_id: int) -> None:
+    def delete_quotation(self, quotation_id: UUID) -> None:
         def mutate(session: Session) -> None:
             quotation = self._get_quotation(session, quotation_id)
             session.delete(quotation)
@@ -167,18 +168,18 @@ class QuotationLogic(BaseLogic):
             for warehouse in load_warehouses(session)
         ]
 
-    def _get_quotation(self, session: Session, quotation_id: int) -> Quotation:
+    def _get_quotation(self, session: Session, quotation_id: UUID) -> Quotation:
         quotation = session.get(Quotation, quotation_id)
         if quotation is None:
             raise ValueError("Quotation tidak ditemukan.")
         return quotation
 
     def _parse_lines(
-        self, session: Session, lines: List[Tuple[int, str, str]]
-    ) -> List[Tuple[int, Decimal, Decimal]]:
+        self, session: Session, lines: List[Tuple[Optional[UUID], str, str]]
+    ) -> List[Tuple[Optional[UUID], Decimal, Decimal]]:
         if not lines:
             raise ValueError("Minimal satu baris produk wajib diisi.")
-        parsed: List[Tuple[int, Decimal, Decimal]] = []
+        parsed: List[Tuple[UUID, Decimal, Decimal]] = []
         for product_id, raw_quantity, raw_price in lines:
             if not product_id:
                 raise ValueError("Produk pada baris wajib dipilih.")

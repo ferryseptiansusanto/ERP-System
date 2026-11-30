@@ -1,5 +1,6 @@
 # ---- file: modules/purchasing/purchase_request/purchase_request_state.py ----
 from __future__ import annotations
+from uuid import UUID
 
 from dataclasses import dataclass, field
 from typing import List
@@ -11,7 +12,7 @@ from modules.purchasing.purchasing_options import ProductOption, WarehouseOption
 class PurchaseRequestSnapshot:
     """Lightweight snapshot of a purchase request for UI rendering."""
 
-    id: int
+    id: UUID
     code: str
     request_date: str
     warehouse_name: str

@@ -1,5 +1,6 @@
 # ---- file: modules/master_data/product/product_logic.py ----
 from __future__ import annotations
+from uuid import UUID
 
 import logging
 from decimal import Decimal, InvalidOperation
@@ -57,8 +58,8 @@ class ProductLogic(BaseLogic):
         sku: str,
         name: str,
         description: str,
-        category_id: Optional[int],
-        uom_id: Optional[int],
+        category_id: Optional[UUID],
+        uom_id: Optional[UUID],
         is_sellable: bool,
         is_purchasable: bool,
         standard_cost: str,
@@ -95,11 +96,11 @@ class ProductLogic(BaseLogic):
 
     def update_product(
         self,
-        product_id: int,
+        product_id: Optional[UUID],
         name: str,
         description: str,
-        category_id: Optional[int],
-        uom_id: Optional[int],
+        category_id: Optional[UUID],
+        uom_id: Optional[UUID],
         is_sellable: bool,
         is_purchasable: bool,
         standard_cost: str,
@@ -127,7 +128,7 @@ class ProductLogic(BaseLogic):
 
         self._mutate(mutate, "Data produk berhasil diperbarui.")
 
-    def delete_product(self, product_id: int) -> None:
+    def delete_product(self, product_id: UUID) -> None:
         def mutate(session: Session) -> None:
             product = self._get_product(session, product_id)
             session.delete(product)
@@ -167,7 +168,7 @@ class ProductLogic(BaseLogic):
             UomOption(id=uom.id, code=uom.code, name=uom.name) for uom in uoms
         ]
 
-    def _get_product(self, session: Session, product_id: int) -> Product:
+    def _get_product(self, session: Session, product_id: UUID) -> Product:
         product = session.get(Product, product_id)
         if product is None:
             raise ValueError("Produk tidak ditemukan.")

@@ -70,6 +70,10 @@ class PermissionDefinition:
 MODULES: Tuple[ModulePermissionSpec, ...] = (
     # Master Data
     ModulePermissionSpec(
+        "master_data_company", "Perusahaan", "master_data", "Master Data",
+        plugin="master_data",
+    ),
+    ModulePermissionSpec(
         "master_data_contact", "Kontak", "master_data", "Master Data",
         plugin="master_data",
     ),

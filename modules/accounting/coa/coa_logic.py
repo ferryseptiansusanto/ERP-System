@@ -1,5 +1,6 @@
 # ---- file: modules/accounting/coa/coa_logic.py ----
 from __future__ import annotations
+from uuid import UUID
 
 import logging
 from typing import Callable, List, Optional
@@ -49,7 +50,7 @@ class CoaLogic(BaseLogic):
         code: str,
         name: str,
         account_type: str,
-        parent_id: Optional[int],
+        parent_id: Optional[UUID],
         is_active: bool,
     ) -> None:
         code = code.strip()
@@ -80,10 +81,10 @@ class CoaLogic(BaseLogic):
 
     def update_account(
         self,
-        account_id: int,
+        account_id: Optional[UUID],
         name: str,
         account_type: str,
-        parent_id: Optional[int],
+        parent_id: Optional[UUID],
         is_active: bool,
     ) -> None:
         name = name.strip()
@@ -107,7 +108,7 @@ class CoaLogic(BaseLogic):
 
         self._mutate(mutate, "Akun berhasil diperbarui.")
 
-    def delete_account(self, account_id: int) -> None:
+    def delete_account(self, account_id: UUID) -> None:
         def mutate(session: Session) -> None:
             account = self._get_account(session, account_id)
             if account.children:
@@ -133,7 +134,7 @@ class CoaLogic(BaseLogic):
         accounts = query.order_by(ChartOfAccounts.code).all()
         return [self._to_snapshot(account) for account in accounts]
 
-    def _get_account(self, session: Session, account_id: int) -> ChartOfAccounts:
+    def _get_account(self, session: Session, account_id: UUID) -> ChartOfAccounts:
         account = session.get(ChartOfAccounts, account_id)
         if account is None:
             raise ValueError("Akun tidak ditemukan.")

@@ -1,5 +1,6 @@
 # ---- file: modules/master_data/uom/uom_state.py ----
 from __future__ import annotations
+from uuid import UUID
 
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -10,7 +11,7 @@ from typing import List
 class UomSnapshot:
     """Lightweight snapshot of a unit of measure for UI rendering."""
 
-    id: int
+    id: UUID
     code: str
     name: str
     ratio_to_base: Decimal

@@ -1,5 +1,6 @@
 # ---- file: modules/sales/invoice/invoice_logic.py ----
 from __future__ import annotations
+from uuid import UUID
 
 import logging
 from datetime import date
@@ -66,9 +67,9 @@ class InvoiceLogic(BaseLogic):
         code: str,
         invoice_date: str,
         due_date: str,
-        customer_id: int,
+        customer_id: Optional[UUID],
         note: str,
-        lines: List[Tuple[int, str, str, str]],
+        lines: List[Tuple[Optional[UUID], str, str, str]],
     ) -> None:
         code = code.strip()
         note = note.strip()
@@ -108,7 +109,7 @@ class InvoiceLogic(BaseLogic):
 
         self._mutate(mutate, f"Invoice '{code}' berhasil dibuat.")
 
-    def delete_invoice(self, invoice_id: int) -> None:
+    def delete_invoice(self, invoice_id: UUID) -> None:
         def mutate(session: Session) -> None:
             invoice = self._get_invoice(session, invoice_id)
             session.delete(invoice)
@@ -147,18 +148,18 @@ class InvoiceLogic(BaseLogic):
             for product in load_products(session)
         ]
 
-    def _get_invoice(self, session: Session, invoice_id: int) -> CustomerInvoice:
+    def _get_invoice(self, session: Session, invoice_id: UUID) -> CustomerInvoice:
         invoice = session.get(CustomerInvoice, invoice_id)
         if invoice is None:
             raise ValueError("Invoice tidak ditemukan.")
         return invoice
 
     def _parse_lines(
-        self, session: Session, lines: List[Tuple[int, str, str, str]]
-    ) -> List[Tuple[int, str, Decimal, Decimal]]:
+        self, session: Session, lines: List[Tuple[Optional[UUID], str, str, str]]
+    ) -> List[Tuple[Optional[UUID], str, Decimal, Decimal]]:
         if not lines:
             raise ValueError("Minimal satu baris produk wajib diisi.")
-        parsed: List[Tuple[int, str, Decimal, Decimal]] = []
+        parsed: List[Tuple[UUID, str, Decimal, Decimal]] = []
         for product_id, description, raw_quantity, raw_price in lines:
             if not product_id:
                 raise ValueError("Produk pada baris wajib dipilih.")

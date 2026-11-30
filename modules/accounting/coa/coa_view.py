@@ -1,5 +1,6 @@
 # ---- file: modules/accounting/coa/coa_view.py ----
 from __future__ import annotations
+from uuid import UUID
 
 from typing import List, Optional
 
@@ -231,7 +232,7 @@ class CoaView(ft.Container):
             ft.dropdown.Option(key="EXPENSE", text="Beban (EXPENSE)"),
         ]
 
-    def _parent_options(self, exclude_id: Optional[int] = None) -> List[ft.dropdown.Option]:
+    def _parent_options(self, exclude_id: Optional[UUID] = None) -> List[ft.dropdown.Option]:
         options = [ft.dropdown.Option(key="", text="— Tanpa Induk —")]
         options.extend(
             ft.dropdown.Option(
@@ -243,8 +244,8 @@ class CoaView(ft.Container):
         return options
 
     @staticmethod
-    def _parse_optional_id(value: Optional[str]) -> Optional[int]:
-        return int(value) if value else None
+    def _parse_optional_id(value: Optional[str]) -> Optional[UUID]:
+        return UUID(value) if value else None
 
     # ------------------------------------------------------------------
     # Dialogs

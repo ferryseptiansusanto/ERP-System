@@ -1,9 +1,10 @@
 # ---- file: modules/accounting/journal/journal_logic.py ----
 from __future__ import annotations
+from uuid import UUID
 
 import logging
 from decimal import Decimal
-from typing import Callable, List, Tuple
+from typing import Callable, List, Tuple, Optional
 
 from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
@@ -58,7 +59,7 @@ class JournalLogic(BaseLogic):
         code: str,
         entry_date: str,
         note: str,
-        lines: List[Tuple[int, str, str]],
+        lines: List[Tuple[Optional[UUID], str, str]],
     ) -> None:
         code = code.strip()
         note = note.strip()
@@ -93,7 +94,7 @@ class JournalLogic(BaseLogic):
 
         self._mutate(mutate, f"Jurnal '{code}' berhasil dibuat.")
 
-    def delete_entry(self, entry_id: int) -> None:
+    def delete_entry(self, entry_id: UUID) -> None:
         def mutate(session: Session) -> None:
             entry = self._get_entry(session, entry_id)
             session.delete(entry)
@@ -133,18 +134,18 @@ class JournalLogic(BaseLogic):
             for account in accounts
         ]
 
-    def _get_entry(self, session: Session, entry_id: int) -> JournalEntry:
+    def _get_entry(self, session: Session, entry_id: UUID) -> JournalEntry:
         entry = session.get(JournalEntry, entry_id)
         if entry is None:
             raise ValueError("Jurnal tidak ditemukan.")
         return entry
 
     def _parse_lines(
-        self, session: Session, lines: List[Tuple[int, str, str]]
-    ) -> List[Tuple[int, Decimal, Decimal]]:
+        self, session: Session, lines: List[Tuple[Optional[UUID], str, str]]
+    ) -> List[Tuple[Optional[UUID], Decimal, Decimal]]:
         if not lines:
             raise ValueError("Minimal satu baris jurnal wajib diisi.")
-        parsed: List[Tuple[int, Decimal, Decimal]] = []
+        parsed: List[Tuple[UUID, Decimal, Decimal]] = []
         for account_id, raw_debit, raw_credit in lines:
             if not account_id:
                 raise ValueError("Akun pada baris jurnal wajib dipilih.")

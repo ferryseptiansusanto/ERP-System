@@ -1,9 +1,10 @@
 # ---- file: modules/master_data/uom/uom_logic.py ----
 from __future__ import annotations
+from uuid import UUID
 
 import logging
 from decimal import Decimal, InvalidOperation
-from typing import Callable, List
+from typing import Callable, List, Optional
 
 from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
@@ -74,7 +75,7 @@ class UomLogic(BaseLogic):
 
     def update_uom(
         self,
-        uom_id: int,
+        uom_id: Optional[UUID],
         name: str,
         ratio_to_base: str,
         is_active: bool,
@@ -92,7 +93,7 @@ class UomLogic(BaseLogic):
 
         self._mutate(mutate, "Data satuan berhasil diperbarui.")
 
-    def delete_uom(self, uom_id: int) -> None:
+    def delete_uom(self, uom_id: UUID) -> None:
         def mutate(session: Session) -> None:
             uom = self._get_uom(session, uom_id)
             if uom.products:
@@ -120,7 +121,7 @@ class UomLogic(BaseLogic):
         uoms = query.order_by(UnitOfMeasure.name).all()
         return [self._to_snapshot(uom) for uom in uoms]
 
-    def _get_uom(self, session: Session, uom_id: int) -> UnitOfMeasure:
+    def _get_uom(self, session: Session, uom_id: UUID) -> UnitOfMeasure:
         uom = session.get(UnitOfMeasure, uom_id)
         if uom is None:
             raise ValueError("Satuan tidak ditemukan.")

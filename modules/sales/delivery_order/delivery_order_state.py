@@ -1,5 +1,6 @@
 # ---- file: modules/sales/delivery_order/delivery_order_state.py ----
 from __future__ import annotations
+from uuid import UUID
 
 from dataclasses import dataclass, field
 from typing import List
@@ -15,7 +16,7 @@ from modules.sales.sales_options import (
 class DeliveryOrderSnapshot:
     """Lightweight snapshot of a delivery order for UI rendering."""
 
-    id: int
+    id: UUID
     code: str
     delivery_date: str
     customer_name: str

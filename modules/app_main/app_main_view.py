@@ -1,7 +1,7 @@
 # ---- file: modules/app_main/app_main_view.py ----
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Callable, List, Optional
+from typing import TYPE_CHECKING, Callable, List, Optional
 
 import flet as ft
 
@@ -25,6 +25,7 @@ class AppMainView(ft.Column):
         dashboard_provider: Callable[[], ft.Control],
         on_dashboard_action: Optional[Callable[["DashboardAction"], None]] = None,
         on_user_menu_action: Optional[Callable[[str], None]] = None,
+        on_location_change: Optional[Callable[[str], None]] = None,
         identity_provider: Optional[Callable[[], tuple[str, str]]] = None,
     ) -> None:
         self.page_ref = page
@@ -76,7 +77,10 @@ class AppMainView(ft.Column):
 
         # 5. Layar login berdiri sendiri: seluruh kerangka aplikasi (top bar,
         #    tab, sidebar, dan submenu) disembunyikan sampai user terautentikasi.
-        self.top_bar = layout_top(on_user_menu_action=on_user_menu_action)
+        self.top_bar = layout_top(
+            on_user_menu_action=on_user_menu_action,
+            on_location_change=on_location_change,
+        )
         self.header_bar = layout_header(
             on_dashboard_click=self.logic.show_dashboard_view
         )
@@ -229,6 +233,11 @@ class AppMainView(ft.Column):
         if self.identity_provider is not None:
             user_name, role_name = self.identity_provider()
             self.top_bar.set_user(user_name, role_name)
+        self.top_bar.set_location_options(
+            self.logic.state.location_options,
+            self.logic.state.active_location_key,
+            self.logic.state.location_error_message,
+        )
 
         # Update the active category icon colors. The whole shell is hidden
         # before login, so these controls are only interactive afterwards.

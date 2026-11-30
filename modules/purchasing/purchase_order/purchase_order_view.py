@@ -1,5 +1,6 @@
 # ---- file: modules/purchasing/purchase_order/purchase_order_view.py ----
 from __future__ import annotations
+from uuid import UUID
 
 from datetime import date
 from decimal import Decimal
@@ -229,8 +230,8 @@ class PurchaseOrderView(ft.Container):
         ]
 
     @staticmethod
-    def _parse_optional_id(value: Optional[str]) -> Optional[int]:
-        return int(value) if value else None
+    def _parse_optional_id(value: Optional[str]) -> Optional[UUID]:
+        return UUID(value) if value else None
 
     # ------------------------------------------------------------------
     # Dialogs
@@ -271,7 +272,7 @@ class PurchaseOrderView(ft.Container):
         def save(_: ft.ControlEvent) -> None:
             lines = [
                 (
-                    self._parse_optional_id(product_dropdown.value) or 0,
+                    self._parse_optional_id(product_dropdown.value),
                     quantity_field.value or "",
                     price_field.value or "",
                 )
@@ -279,8 +280,8 @@ class PurchaseOrderView(ft.Container):
             self.logic.create_order(
                 code=code_field.value or "",
                 order_date=date_field.value or "",
-                vendor_id=self._parse_optional_id(vendor_dropdown.value) or 0,
-                warehouse_id=self._parse_optional_id(warehouse_dropdown.value) or 0,
+                vendor_id=self._parse_optional_id(vendor_dropdown.value),
+                warehouse_id=self._parse_optional_id(warehouse_dropdown.value),
                 note=note_field.value or "",
                 lines=lines,
             )

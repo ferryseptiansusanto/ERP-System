@@ -1,5 +1,6 @@
 # ---- file: modules/purchasing/purchasing_options.py ----
 from __future__ import annotations
+from uuid import UUID
 
 from dataclasses import dataclass
 
@@ -8,7 +9,7 @@ from dataclasses import dataclass
 class ProductOption:
     """Lightweight snapshot of a product for UI rendering."""
 
-    id: int
+    id: UUID
     sku: str
     name: str
 
@@ -17,7 +18,7 @@ class ProductOption:
 class WarehouseOption:
     """Lightweight snapshot of a warehouse for UI rendering."""
 
-    id: int
+    id: UUID
     code: str
     name: str
 
@@ -26,6 +27,6 @@ class WarehouseOption:
 class VendorOption:
     """Lightweight snapshot of a vendor for UI rendering."""
 
-    id: int
+    id: UUID
     code: str
     name: str

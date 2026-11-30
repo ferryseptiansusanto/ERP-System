@@ -1,5 +1,6 @@
 # ---- file: modules/inventory/inventory_service.py ----
 from __future__ import annotations
+from uuid import UUID
 
 from decimal import Decimal
 from typing import Dict, List, Optional, Tuple
@@ -9,7 +10,7 @@ from sqlalchemy.orm import Session, joinedload
 from model.models import DocumentStatus, StockMove, StockMoveLine, StockMoveType
 
 
-def _warehouse_effects(move: StockMove) -> List[Tuple[int, int]]:
+def _warehouse_effects(move: StockMove) -> List[Tuple[UUID, int]]:
     """Return ``(warehouse_id, sign)`` pairs describing how a move affects stock."""
     if move.move_type == StockMoveType.TRANSFER:
         return [
@@ -26,8 +27,8 @@ def _warehouse_effects(move: StockMove) -> List[Tuple[int, int]]:
 
 def get_on_hand(
     session: Session,
-    product_id: int,
-    warehouse_id: Optional[int] = None,
+    product_id: UUID,
+    warehouse_id: Optional[UUID] = None,
 ) -> Decimal:
     """Compute the on-hand quantity of a product (optionally per warehouse)."""
     total = Decimal("0")
@@ -47,9 +48,9 @@ def get_on_hand(
     return total
 
 
-def get_stock_totals(session: Session) -> Dict[int, Decimal]:
+def get_stock_totals(session: Session) -> Dict[UUID, Decimal]:
     """Return the on-hand quantity of every product across all warehouses."""
-    totals: Dict[int, Decimal] = {}
+    totals: Dict[UUID, Decimal] = {}
     rows = (
         session.query(StockMove, StockMoveLine.product_id, StockMoveLine.quantity)
         .join(StockMoveLine, StockMoveLine.stock_move_id == StockMove.id)
@@ -64,8 +65,8 @@ def get_stock_totals(session: Session) -> Dict[int, Decimal]:
 
 def get_stock_card_rows(
     session: Session,
-    product_id: int,
-    warehouse_id: Optional[int] = None,
+    product_id: UUID,
+    warehouse_id: Optional[UUID] = None,
 ) -> List[dict]:
     """Return movement history with a running balance for a product."""
     rows = (

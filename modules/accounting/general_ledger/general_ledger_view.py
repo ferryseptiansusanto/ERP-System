@@ -1,5 +1,6 @@
 # ---- file: modules/accounting/general_ledger/general_ledger_view.py ----
 from __future__ import annotations
+from uuid import UUID
 
 from decimal import Decimal
 from typing import List, Optional
@@ -200,8 +201,8 @@ class GeneralLedgerView(ft.Container):
         )
 
     @staticmethod
-    def _parse_optional_id(value: Optional[str]) -> Optional[int]:
-        return int(value) if value else None
+    def _parse_optional_id(value: Optional[str]) -> Optional[UUID]:
+        return UUID(value) if value else None
 
     @staticmethod
     def _format_decimal(value: Decimal) -> str:

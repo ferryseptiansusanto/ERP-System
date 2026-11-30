@@ -1,5 +1,6 @@
 # ---- file: modules/purchasing/purchase_order/purchase_order_state.py ----
 from __future__ import annotations
+from uuid import UUID
 
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -16,7 +17,7 @@ from modules.purchasing.purchasing_options import (
 class PurchaseOrderSnapshot:
     """Lightweight snapshot of a purchase order for UI rendering."""
 
-    id: int
+    id: UUID
     code: str
     order_date: str
     vendor_name: str

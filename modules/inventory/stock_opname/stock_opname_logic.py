@@ -1,10 +1,11 @@
 # ---- file: modules/inventory/stock_opname/stock_opname_logic.py ----
 from __future__ import annotations
+from uuid import UUID
 
 import logging
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
-from typing import Callable, List, Tuple
+from typing import Callable, List, Tuple, Optional
 
 from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
@@ -66,10 +67,10 @@ class StockOpnameLogic(BaseLogic):
     def create_opname(
         self,
         code: str,
-        warehouse_id: int,
+        warehouse_id: Optional[UUID],
         opname_date: str,
         note: str,
-        lines: List[Tuple[int, str]],
+        lines: List[Tuple[Optional[UUID], str]],
     ) -> None:
         code = code.strip()
         note = note.strip()
@@ -106,7 +107,7 @@ class StockOpnameLogic(BaseLogic):
 
         self._mutate(mutate, f"Stock opname '{code}' berhasil dibuat.")
 
-    def validate_opname(self, opname_id: int) -> None:
+    def validate_opname(self, opname_id: UUID) -> None:
         def mutate(session: Session) -> None:
             opname = self._get_opname(session, opname_id)
             if opname.status != DocumentStatus.DRAFT:
@@ -136,7 +137,7 @@ class StockOpnameLogic(BaseLogic):
 
         self._mutate(mutate, "Stock opname berhasil diproses.")
 
-    def delete_opname(self, opname_id: int) -> None:
+    def delete_opname(self, opname_id: UUID) -> None:
         def mutate(session: Session) -> None:
             opname = self._get_opname(session, opname_id)
             if opname.status == DocumentStatus.DONE:
@@ -181,7 +182,7 @@ class StockOpnameLogic(BaseLogic):
             for warehouse in warehouses
         ]
 
-    def _get_opname(self, session: Session, opname_id: int) -> StockOpname:
+    def _get_opname(self, session: Session, opname_id: UUID) -> StockOpname:
         opname = session.get(StockOpname, opname_id)
         if opname is None:
             raise ValueError("Stock opname tidak ditemukan.")
@@ -190,12 +191,12 @@ class StockOpnameLogic(BaseLogic):
     def _parse_lines(
         self,
         session: Session,
-        warehouse_id: int,
-        lines: List[Tuple[int, str]],
-    ) -> List[Tuple[int, Decimal, Decimal]]:
+        warehouse_id: Optional[UUID],
+        lines: List[Tuple[Optional[UUID], str]],
+    ) -> List[Tuple[Optional[UUID], Decimal, Decimal]]:
         if not lines:
             raise ValueError("Minimal satu baris produk wajib diisi.")
-        parsed: List[Tuple[int, Decimal, Decimal]] = []
+        parsed: List[Tuple[UUID, Decimal, Decimal]] = []
         for product_id, raw_actual in lines:
             if not product_id:
                 raise ValueError("Produk pada baris opname wajib dipilih.")

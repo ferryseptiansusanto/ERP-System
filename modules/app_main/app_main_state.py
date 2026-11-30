@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Callable, List, Optional
+from uuid import UUID
 
 if TYPE_CHECKING:
     from model.models import User
@@ -34,6 +35,15 @@ class AppCategory:
     modules: List[ModuleSpec] = field(default_factory=list)
 
 
+@dataclass(frozen=True)
+class LocationOption:
+    key: str
+    company_id: Optional[UUID]
+    branch_id: Optional[UUID]
+    label: str
+    is_consolidated: bool = False
+
+
 class AppMainState:
     def __init__(self) -> None:
         self.categories: List[AppCategory] = []
@@ -45,6 +55,9 @@ class AppMainState:
         # None until the login module authenticates a user; navigation stays
         # locked while this is None.
         self.current_user: Optional["User"] = None
+        self.location_options: List[LocationOption] = []
+        self.active_location_key: Optional[str] = None
+        self.location_error_message: str = ""
         # True shows the role dashboard instead of a module view.
         self.show_dashboard: bool = True
 
@@ -52,3 +65,14 @@ class AppMainState:
     def is_authenticated(self) -> bool:
         """True once a user has successfully logged in."""
         return self.current_user is not None
+
+    @property
+    def active_location(self) -> Optional[LocationOption]:
+        return next(
+            (
+                option
+                for option in self.location_options
+                if option.key == self.active_location_key
+            ),
+            None,
+        )

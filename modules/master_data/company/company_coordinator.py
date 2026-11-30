@@ -1,0 +1,58 @@
+from __future__ import annotations
+
+import flet as ft
+from typing import Optional
+
+from core.base_module import BaseModule
+from model.models import User
+from modules.master_data.company.company_logic import CompanyLogic
+from modules.master_data.company.company_state import CompanyState
+from modules.master_data.company.company_view import CompanyView
+
+
+class CompanyCoordinator(BaseModule):
+    def __init__(
+        self, page: ft.Page, current_user: Optional[User] = None
+    ) -> None:
+        self.page = page
+        self.state = CompanyState()
+        self.logic = CompanyLogic(
+            state=self.state,
+            on_change=self._on_state_change,
+            user_id=current_user.id if current_user else None,
+            is_global_admin=self._is_global_admin(current_user),
+        )
+        self.view = CompanyView(page=self.page, state=self.state, logic=self.logic)
+
+    @staticmethod
+    def _is_global_admin(user: Optional[User]) -> bool:
+        """Holding-level admins manage every company, not only their own."""
+        if user is None:
+            return False
+        if user.is_superadmin or user.is_superuser:
+            return True
+        role = user.role
+        return (
+            role is not None
+            and role.hierarchy_level == 1
+            and role.scope_type == "GLOBAL"
+        )
+
+    @property
+    def module_id(self) -> str:
+        return "master_data_company"
+
+    @property
+    def title(self) -> str:
+        return "Perusahaan"
+
+    @property
+    def icon(self) -> ft.Icons:
+        return ft.Icons.BUSINESS
+
+    def get_main_view(self) -> ft.Control:
+        self.logic.refresh()
+        return self.view
+
+    def _on_state_change(self) -> None:
+        self.view.render()

@@ -1,5 +1,6 @@
 # ---- file: modules/master_data/product/product_state.py ----
 from __future__ import annotations
+from uuid import UUID
 
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -10,7 +11,7 @@ from typing import List, Optional
 class CategoryOption:
     """Lightweight snapshot of a product category for UI rendering."""
 
-    id: int
+    id: UUID
     code: str
     name: str
 
@@ -19,7 +20,7 @@ class CategoryOption:
 class UomOption:
     """Lightweight snapshot of a unit of measure for UI rendering."""
 
-    id: int
+    id: UUID
     code: str
     name: str
 
@@ -28,13 +29,13 @@ class UomOption:
 class ProductSnapshot:
     """Lightweight snapshot of a product for UI rendering."""
 
-    id: int
+    id: UUID
     sku: str
     name: str
     description: str
-    category_id: Optional[int]
+    category_id: Optional[UUID]
     category_name: str
-    uom_id: Optional[int]
+    uom_id: Optional[UUID]
     uom_name: str
     is_sellable: bool
     is_purchasable: bool

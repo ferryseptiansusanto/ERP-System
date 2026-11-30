@@ -1,5 +1,6 @@
 # ---- file: modules/purchasing/vendor_bill/vendor_bill_state.py ----
 from __future__ import annotations
+from uuid import UUID
 
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -12,7 +13,7 @@ from modules.purchasing.purchasing_options import ProductOption, VendorOption
 class VendorBillSnapshot:
     """Lightweight snapshot of a vendor bill for UI rendering."""
 
-    id: int
+    id: UUID
     code: str
     bill_date: str
     due_date: str

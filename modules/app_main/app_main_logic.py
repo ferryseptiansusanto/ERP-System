@@ -3,7 +3,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Callable, List, Optional
 
-from modules.app_main.app_main_state import AppCategory, AppMainState
+from modules.app_main.app_main_state import (
+    AppCategory,
+    AppMainState,
+    LocationOption,
+)
 
 if TYPE_CHECKING:
     from model.models import User
@@ -22,11 +26,37 @@ class AppMainLogic:
         """Store the authenticated user and unlock/lock the navigation."""
         self.state.current_user = user
         self.state.show_dashboard = True
+        if user is None:
+            self.state.location_options = []
+            self.state.active_location_key = None
+            self.state.location_error_message = ""
         if user is not None:
             self.state.active_category_index = 0
             self.state.active_module_index = 0
             self.state.submenu_visible = True
         self._notify_change()
+
+    def set_location_options(
+        self, options: List[LocationOption], default_key: Optional[str]
+    ) -> None:
+        self.state.location_options = options
+        valid_keys = {option.key for option in options}
+        if default_key in valid_keys:
+            self.state.active_location_key = default_key
+        else:
+            self.state.active_location_key = options[0].key if options else None
+        self._notify_change()
+
+    def select_location(self, key: str) -> bool:
+        if not self.state.is_authenticated:
+            return False
+        if not any(option.key == key for option in self.state.location_options):
+            return False
+        if self.state.active_location_key == key:
+            return True
+        self.state.active_location_key = key
+        self._notify_change()
+        return True
 
     def logout(self) -> None:
         """Drop the current session, which locks every menu again."""

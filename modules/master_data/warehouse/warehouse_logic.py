@@ -1,8 +1,9 @@
 # ---- file: modules/master_data/warehouse/warehouse_logic.py ----
 from __future__ import annotations
+from uuid import UUID
 
 import logging
-from typing import Callable, List
+from typing import Callable, List, Optional
 
 from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
@@ -53,7 +54,7 @@ class WarehouseLogic(BaseLogic):
         self,
         code: str,
         name: str,
-        company_id: int,
+        company_id: Optional[UUID],
         is_active: bool,
     ) -> None:
         code = code.strip()
@@ -81,9 +82,9 @@ class WarehouseLogic(BaseLogic):
 
     def update_warehouse(
         self,
-        warehouse_id: int,
+        warehouse_id: Optional[UUID],
         name: str,
-        company_id: int,
+        company_id: Optional[UUID],
         is_active: bool,
     ) -> None:
         name = name.strip()
@@ -102,7 +103,7 @@ class WarehouseLogic(BaseLogic):
 
         self._mutate(mutate, "Data gudang berhasil diperbarui.")
 
-    def delete_warehouse(self, warehouse_id: int) -> None:
+    def delete_warehouse(self, warehouse_id: UUID) -> None:
         def mutate(session: Session) -> None:
             warehouse = self._get_warehouse(session, warehouse_id)
             session.delete(warehouse)
@@ -133,7 +134,7 @@ class WarehouseLogic(BaseLogic):
             for company in companies
         ]
 
-    def _get_warehouse(self, session: Session, warehouse_id: int) -> Warehouse:
+    def _get_warehouse(self, session: Session, warehouse_id: UUID) -> Warehouse:
         warehouse = session.get(Warehouse, warehouse_id)
         if warehouse is None:
             raise ValueError("Gudang tidak ditemukan.")

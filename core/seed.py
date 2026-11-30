@@ -14,10 +14,10 @@ from model.models import Permission, Role, RolePermission
 logger = logging.getLogger(__name__)
 
 # Default roles mirror the legacy example ("Admin", "Kasir", "Manager").
-DEFAULT_ROLES: Tuple[Tuple[str, str], ...] = (
-    ("admin", "Admin"),
-    ("kasir", "Kasir"),
-    ("manager", "Manager"),
+DEFAULT_ROLES: Tuple[Tuple[str, str, int, str], ...] = (
+    ("admin", "Admin", 1, "GLOBAL"),
+    ("kasir", "Kasir", 4, "BRANCH"),
+    ("manager", "Manager", 3, "BRANCH"),
 )
 
 # Default permission grants per role code: ``module_id -> actions``.
@@ -62,8 +62,15 @@ def seed_default_roles(session: Session) -> None:
     """Insert the default roles when the roles table is still empty."""
     if session.query(Role).count() > 0:
         return
-    for code, name in DEFAULT_ROLES:
-        session.add(Role(code=code, name=name))
+    for code, name, hierarchy_level, scope_type in DEFAULT_ROLES:
+        session.add(
+            Role(
+                code=code,
+                name=name,
+                hierarchy_level=hierarchy_level,
+                scope_type=scope_type,
+            )
+        )
     session.flush()
 
 

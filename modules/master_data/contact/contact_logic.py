@@ -1,5 +1,6 @@
 # ---- file: modules/master_data/contact/contact_logic.py ----
 from __future__ import annotations
+from uuid import UUID
 
 import logging
 from decimal import Decimal, InvalidOperation
@@ -100,7 +101,7 @@ class ContactLogic(BaseLogic):
 
     def update_contact(
         self,
-        contact_id: int,
+        contact_id: Optional[UUID],
         name: str,
         is_customer: bool,
         is_vendor: bool,
@@ -139,7 +140,7 @@ class ContactLogic(BaseLogic):
 
         self._mutate(mutate, "Data kontak berhasil diperbarui.")
 
-    def delete_contact(self, contact_id: int) -> None:
+    def delete_contact(self, contact_id: UUID) -> None:
         def mutate(session: Session) -> None:
             contact = self._get_contact(session, contact_id)
             session.delete(contact)
@@ -173,7 +174,7 @@ class ContactLogic(BaseLogic):
         contacts = query.order_by(Partner.name).all()
         return [self._to_snapshot(contact) for contact in contacts]
 
-    def _get_contact(self, session: Session, contact_id: int) -> Partner:
+    def _get_contact(self, session: Session, contact_id: UUID) -> Partner:
         contact = session.get(Partner, contact_id)
         if contact is None:
             raise ValueError("Kontak tidak ditemukan.")

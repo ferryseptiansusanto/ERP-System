@@ -1,5 +1,6 @@
 # ---- file: modules/sales/invoice/invoice_state.py ----
 from __future__ import annotations
+from uuid import UUID
 
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -12,7 +13,7 @@ from modules.sales.sales_options import CustomerOption, ProductOption
 class InvoiceSnapshot:
     """Lightweight snapshot of a customer invoice for UI rendering."""
 
-    id: int
+    id: UUID
     code: str
     invoice_date: str
     due_date: str

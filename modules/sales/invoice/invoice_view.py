@@ -1,5 +1,6 @@
 # ---- file: modules/sales/invoice/invoice_view.py ----
 from __future__ import annotations
+from uuid import UUID
 
 from datetime import date
 from decimal import Decimal
@@ -217,8 +218,8 @@ class InvoiceView(ft.Container):
         ]
 
     @staticmethod
-    def _parse_optional_id(value: Optional[str]) -> Optional[int]:
-        return int(value) if value else None
+    def _parse_optional_id(value: Optional[str]) -> Optional[UUID]:
+        return UUID(value) if value else None
 
     # ------------------------------------------------------------------
     # Dialogs
@@ -261,7 +262,7 @@ class InvoiceView(ft.Container):
         def save(_: ft.ControlEvent) -> None:
             lines = [
                 (
-                    self._parse_optional_id(product_dropdown.value) or 0,
+                    self._parse_optional_id(product_dropdown.value),
                     description_field.value or "",
                     quantity_field.value or "",
                     price_field.value or "",
@@ -271,7 +272,7 @@ class InvoiceView(ft.Container):
                 code=code_field.value or "",
                 invoice_date=date_field.value or "",
                 due_date=due_date_field.value or "",
-                customer_id=self._parse_optional_id(customer_dropdown.value) or 0,
+                customer_id=self._parse_optional_id(customer_dropdown.value),
                 note=note_field.value or "",
                 lines=lines,
             )

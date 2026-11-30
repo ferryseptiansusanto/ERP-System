@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import TYPE_CHECKING, Optional
+
 import flet as ft
 
 from core.base_module import BaseModule
@@ -7,12 +9,21 @@ from modules.user_manager.user_logic import UserLogic
 from modules.user_manager.user_state import UserState
 from modules.user_manager.user_view import UserView
 
+if TYPE_CHECKING:
+    from model.models import User
+
 
 class UserCoordinator(BaseModule):
-    def __init__(self, page: ft.Page) -> None:
+    def __init__(
+        self, page: ft.Page, current_user: Optional["User"] = None
+    ) -> None:
         self.page = page
         self.state = UserState()
-        self.logic = UserLogic(state=self.state, on_change=self._on_state_change)
+        self.logic = UserLogic(
+            state=self.state,
+            on_change=self._on_state_change,
+            current_user=current_user,
+        )
         self.view = UserView(page=self.page, state=self.state, logic=self.logic)
 
     @property

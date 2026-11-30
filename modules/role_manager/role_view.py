@@ -308,6 +308,11 @@ class RoleView(ft.Container):
             controls=[
                 ft.Text(role.name, size=12, weight=ft.FontWeight.W_600),
                 ft.Text(role.code, size=10, color=AppColors.TEXT_MUTED),
+                ft.Text(
+                    f"Level {role.hierarchy_level} - {role.scope_type}",
+                    size=10,
+                    color=AppColors.TEXT_MUTED,
+                ),
             ],
         )
         return ft.DataRow(
@@ -388,6 +393,25 @@ class RoleView(ft.Container):
         description_field = ft.TextField(
             label="Deskripsi", border=ft.OutlineInputBorder(), multiline=True
         )
+        hierarchy_dropdown = ft.Dropdown(
+            label="Level hierarki",
+            value="4",
+            options=[
+                ft.dropdown.Option(key="1", text="1 - Holding"),
+                ft.dropdown.Option(key="2", text="2 - Company"),
+                ft.dropdown.Option(key="3", text="3 - Branch Admin"),
+                ft.dropdown.Option(key="4", text="4 - Staff"),
+            ],
+        )
+        scope_dropdown = ft.Dropdown(
+            label="Cakupan",
+            value="BRANCH",
+            options=[
+                ft.dropdown.Option(key="GLOBAL", text="GLOBAL"),
+                ft.dropdown.Option(key="COMPANY", text="COMPANY"),
+                ft.dropdown.Option(key="BRANCH", text="BRANCH"),
+            ],
+        )
         error_text = ft.Text("", color=AppColors.ERROR, size=12)
 
         def save(_: ft.ControlEvent) -> None:
@@ -396,6 +420,8 @@ class RoleView(ft.Container):
                     code=code_field.value or "",
                     name=name_field.value or "",
                     description=description_field.value or "",
+                    hierarchy_level=int(hierarchy_dropdown.value or "4"),
+                    scope_type=scope_dropdown.value or "BRANCH",
                 )
             except ValueError as exc:
                 error_text.value = str(exc)
@@ -418,6 +444,8 @@ class RoleView(ft.Container):
                     code_field,
                     name_field,
                     description_field,
+                    hierarchy_dropdown,
+                    scope_dropdown,
                     error_text,
                 ],
             ),
@@ -445,6 +473,25 @@ class RoleView(ft.Container):
             border=ft.OutlineInputBorder(),
             multiline=True,
         )
+        hierarchy_dropdown = ft.Dropdown(
+            label="Level hierarki",
+            value=str(role.hierarchy_level),
+            options=[
+                ft.dropdown.Option(key="1", text="1 - Holding"),
+                ft.dropdown.Option(key="2", text="2 - Company"),
+                ft.dropdown.Option(key="3", text="3 - Branch Admin"),
+                ft.dropdown.Option(key="4", text="4 - Staff"),
+            ],
+        )
+        scope_dropdown = ft.Dropdown(
+            label="Cakupan",
+            value=role.scope_type,
+            options=[
+                ft.dropdown.Option(key="GLOBAL", text="GLOBAL"),
+                ft.dropdown.Option(key="COMPANY", text="COMPANY"),
+                ft.dropdown.Option(key="BRANCH", text="BRANCH"),
+            ],
+        )
         active_switch = ft.Switch(label="Aktif", value=role.is_active)
         error_text = ft.Text("", color=AppColors.ERROR, size=12)
 
@@ -455,6 +502,8 @@ class RoleView(ft.Container):
                     name=name_field.value or "",
                     description=description_field.value or "",
                     is_active=bool(active_switch.value),
+                    hierarchy_level=int(hierarchy_dropdown.value or "4"),
+                    scope_type=scope_dropdown.value or "BRANCH",
                 )
             except ValueError as exc:
                 error_text.value = str(exc)
@@ -476,6 +525,8 @@ class RoleView(ft.Container):
                 controls=[
                     name_field,
                     description_field,
+                    hierarchy_dropdown,
+                    scope_dropdown,
                     active_switch,
                     error_text,
                 ],

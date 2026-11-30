@@ -1,5 +1,6 @@
 # ---- file: modules/sales/quotation/quotation_state.py ----
 from __future__ import annotations
+from uuid import UUID
 
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -16,7 +17,7 @@ from modules.sales.sales_options import (
 class QuotationSnapshot:
     """Lightweight snapshot of a quotation for UI rendering."""
 
-    id: int
+    id: UUID
     code: str
     quotation_date: str
     customer_name: str

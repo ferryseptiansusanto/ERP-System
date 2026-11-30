@@ -1,9 +1,10 @@
 # ---- file: modules/purchasing/purchase_request/purchase_request_logic.py ----
 from __future__ import annotations
+from uuid import UUID
 
 import logging
 from decimal import Decimal
-from typing import Callable, List, Tuple
+from typing import Callable, List, Tuple, Optional
 
 from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
@@ -67,9 +68,9 @@ class PurchaseRequestLogic(BaseLogic):
         self,
         code: str,
         request_date: str,
-        warehouse_id: int,
+        warehouse_id: Optional[UUID],
         note: str,
-        lines: List[Tuple[int, str]],
+        lines: List[Tuple[Optional[UUID], str]],
     ) -> None:
         code = code.strip()
         note = note.strip()
@@ -106,7 +107,7 @@ class PurchaseRequestLogic(BaseLogic):
 
         self._mutate(mutate, f"Purchase request '{code}' berhasil dibuat.")
 
-    def delete_request(self, request_id: int) -> None:
+    def delete_request(self, request_id: UUID) -> None:
         def mutate(session: Session) -> None:
             request = self._get_request(session, request_id)
             session.delete(request)
@@ -145,18 +146,18 @@ class PurchaseRequestLogic(BaseLogic):
             for warehouse in load_warehouses(session)
         ]
 
-    def _get_request(self, session: Session, request_id: int) -> PurchaseRequest:
+    def _get_request(self, session: Session, request_id: UUID) -> PurchaseRequest:
         request = session.get(PurchaseRequest, request_id)
         if request is None:
             raise ValueError("Purchase request tidak ditemukan.")
         return request
 
     def _parse_lines(
-        self, session: Session, lines: List[Tuple[int, str]]
-    ) -> List[Tuple[int, Decimal]]:
+        self, session: Session, lines: List[Tuple[Optional[UUID], str]]
+    ) -> List[Tuple[Optional[UUID], Decimal]]:
         if not lines:
             raise ValueError("Minimal satu baris produk wajib diisi.")
-        parsed: List[Tuple[int, Decimal]] = []
+        parsed: List[Tuple[UUID, Decimal]] = []
         for product_id, raw_quantity in lines:
             if not product_id:
                 raise ValueError("Produk pada baris wajib dipilih.")

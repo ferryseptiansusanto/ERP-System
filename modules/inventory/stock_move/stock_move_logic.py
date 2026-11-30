@@ -1,5 +1,6 @@
 # ---- file: modules/inventory/stock_move/stock_move_logic.py ----
 from __future__ import annotations
+from uuid import UUID
 
 import logging
 from decimal import Decimal, InvalidOperation
@@ -64,11 +65,11 @@ class StockMoveLogic(BaseLogic):
         self,
         code: str,
         move_type: str,
-        warehouse_id: int,
-        destination_warehouse_id: Optional[int],
+        warehouse_id: Optional[UUID],
+        destination_warehouse_id: Optional[UUID],
         reference: str,
         note: str,
-        lines: List[Tuple[int, str]],
+        lines: List[Tuple[Optional[UUID], str]],
     ) -> None:
         code = code.strip()
         reference = reference.strip()
@@ -128,7 +129,7 @@ class StockMoveLogic(BaseLogic):
 
         self._mutate(mutate, f"Mutasi stok '{code}' berhasil dibuat.")
 
-    def delete_move(self, move_id: int) -> None:
+    def delete_move(self, move_id: UUID) -> None:
         def mutate(session: Session) -> None:
             move = self._get_move(session, move_id)
             session.delete(move)
@@ -170,18 +171,18 @@ class StockMoveLogic(BaseLogic):
             for warehouse in warehouses
         ]
 
-    def _get_move(self, session: Session, move_id: int) -> StockMove:
+    def _get_move(self, session: Session, move_id: UUID) -> StockMove:
         move = session.get(StockMove, move_id)
         if move is None:
             raise ValueError("Mutasi stok tidak ditemukan.")
         return move
 
     def _parse_lines(
-        self, session: Session, lines: List[Tuple[int, str]]
-    ) -> List[Tuple[int, Decimal]]:
+        self, session: Session, lines: List[Tuple[Optional[UUID], str]]
+    ) -> List[Tuple[Optional[UUID], Decimal]]:
         if not lines:
             raise ValueError("Minimal satu baris produk wajib diisi.")
-        parsed: List[Tuple[int, Decimal]] = []
+        parsed: List[Tuple[UUID, Decimal]] = []
         for product_id, raw_quantity in lines:
             if not product_id:
                 raise ValueError("Produk pada baris mutasi wajib dipilih.")

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from uuid import UUID
 
 import logging
 from typing import Callable, Dict, List, Optional
@@ -62,31 +63,56 @@ class RoleLogic(BaseLogic):
         self.state.search_query = (query or "").strip()
         self.refresh()
 
-    def create_role(self, code: str, name: str, description: str) -> None:
+    def create_role(
+        self,
+        code: str,
+        name: str,
+        description: str,
+        hierarchy_level: int,
+        scope_type: str,
+    ) -> None:
         code = code.strip()
         name = name.strip()
         description = description.strip()
+        scope_type = scope_type.strip().upper()
 
         if not code or not name:
             raise ValueError("Kode dan nama role wajib diisi.")
+        self._validate_hierarchy(hierarchy_level, scope_type)
 
         def mutate(session: Session) -> None:
             if session.query(Role).filter(Role.code == code).first():
                 raise ValueError(f"Kode role '{code}' sudah digunakan.")
             if session.query(Role).filter(Role.name == name).first():
                 raise ValueError(f"Nama role '{name}' sudah digunakan.")
-            session.add(Role(code=code, name=name, description=description or None))
+            session.add(
+                Role(
+                    code=code,
+                    name=name,
+                    description=description or None,
+                    hierarchy_level=hierarchy_level,
+                    scope_type=scope_type,
+                )
+            )
 
         self._mutate(mutate, f"Role '{name}' berhasil ditambahkan.")
 
     def update_role(
-        self, role_id: int, name: str, description: str, is_active: bool
+        self,
+        role_id: Optional[UUID],
+        name: str,
+        description: str,
+        is_active: bool,
+        hierarchy_level: int,
+        scope_type: str,
     ) -> None:
         name = name.strip()
         description = description.strip()
+        scope_type = scope_type.strip().upper()
 
         if not name:
             raise ValueError("Nama role wajib diisi.")
+        self._validate_hierarchy(hierarchy_level, scope_type)
 
         def mutate(session: Session) -> None:
             role = self._get_role(session, role_id)
@@ -99,13 +125,15 @@ class RoleLogic(BaseLogic):
             role.name = name
             role.description = description or None
             role.is_active = is_active
+            role.hierarchy_level = hierarchy_level
+            role.scope_type = scope_type
 
         self._mutate(mutate, "Role berhasil diperbarui.")
 
-    def delete_role(self, role_id: int) -> None:
+    def delete_role(self, role_id: UUID) -> None:
         def mutate(session: Session) -> None:
             role = self._get_role(session, role_id)
-            if role.users:
+            if role.users or role.assignment_roles:
                 raise ValueError(
                     "Role masih digunakan oleh satu atau lebih user dan tidak dapat dihapus."
                 )
@@ -115,7 +143,7 @@ class RoleLogic(BaseLogic):
 
         self._mutate(mutate, "Role berhasil dihapus.")
 
-    def get_role_permission_ids(self, role_id: int) -> List[int]:
+    def get_role_permission_ids(self, role_id: UUID) -> List[UUID]:
         """Return the permission ids currently assigned to a role."""
         with get_db_session() as session:
             rows = (
@@ -125,7 +153,7 @@ class RoleLogic(BaseLogic):
             )
         return [row[0] for row in rows]
 
-    def get_permission_matrix(self, role_id: int) -> List[ModulePermissionRow]:
+    def get_permission_matrix(self, role_id: UUID) -> List[ModulePermissionRow]:
         """Return the catalog annotated with the role's current grants."""
         with get_db_session() as session:
             assigned = {
@@ -137,7 +165,7 @@ class RoleLogic(BaseLogic):
             return self._build_matrix(session, assigned=assigned)
 
     def sync_role_permissions(
-        self, role_id: int, permission_ids: List[int]
+        self, role_id: UUID, permission_ids: List[UUID]
     ) -> None:
         desired = set(permission_ids)
 
@@ -187,6 +215,8 @@ class RoleLogic(BaseLogic):
                 description=role.description or "",
                 is_active=role.is_active,
                 permission_count=count,
+                hierarchy_level=role.hierarchy_level,
+                scope_type=role.scope_type,
             )
             for role, count in rows
         ]
@@ -251,11 +281,25 @@ class RoleLogic(BaseLogic):
             )
         return rows
 
-    def _get_role(self, session: Session, role_id: int) -> Role:
+    def _get_role(self, session: Session, role_id: UUID) -> Role:
         role = session.get(Role, role_id)
         if role is None:
             raise ValueError("Role tidak ditemukan.")
         return role
+
+    @staticmethod
+    def _validate_hierarchy(hierarchy_level: int, scope_type: str) -> None:
+        expected_scope = {
+            1: "GLOBAL",
+            2: "COMPANY",
+            3: "BRANCH",
+            4: "BRANCH",
+        }
+        if expected_scope.get(hierarchy_level) != scope_type:
+            raise ValueError(
+                "Level hierarki harus sesuai dengan cakupan GLOBAL, COMPANY, "
+                "atau BRANCH."
+            )
 
     # ------------------------------------------------------------------
     # Mutation wrapper (transaction + messaging)

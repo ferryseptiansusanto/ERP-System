@@ -1,5 +1,6 @@
 # ---- file: modules/accounting/journal/journal_view.py ----
 from __future__ import annotations
+from uuid import UUID
 
 from datetime import date
 from decimal import Decimal
@@ -207,8 +208,8 @@ class JournalView(ft.Container):
         ]
 
     @staticmethod
-    def _parse_optional_id(value: Optional[str]) -> Optional[int]:
-        return int(value) if value else None
+    def _parse_optional_id(value: Optional[str]) -> Optional[UUID]:
+        return UUID(value) if value else None
 
     # ------------------------------------------------------------------
     # Dialogs
@@ -260,7 +261,7 @@ class JournalView(ft.Container):
         def save(_: ft.ControlEvent) -> None:
             lines = [
                 (
-                    self._parse_optional_id(ref["account"].value) or 0,
+                    self._parse_optional_id(ref["account"].value),
                     ref["debit"].value or "",
                     ref["credit"].value or "",
                 )

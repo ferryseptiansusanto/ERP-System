@@ -1,5 +1,6 @@
 # ---- file: modules/inventory/stock_opname/stock_opname_view.py ----
 from __future__ import annotations
+from uuid import UUID
 
 from datetime import date
 from typing import List, Optional
@@ -223,8 +224,8 @@ class StockOpnameView(ft.Container):
         ]
 
     @staticmethod
-    def _parse_optional_id(value: Optional[str]) -> Optional[int]:
-        return int(value) if value else None
+    def _parse_optional_id(value: Optional[str]) -> Optional[UUID]:
+        return UUID(value) if value else None
 
     # ------------------------------------------------------------------
     # Dialogs
@@ -276,14 +277,14 @@ class StockOpnameView(ft.Container):
         def save(_: ft.ControlEvent) -> None:
             lines = [
                 (
-                    self._parse_optional_id(ref["product"].value) or 0,
+                    self._parse_optional_id(ref["product"].value),
                     ref["qty"].value or "",
                 )
                 for ref in line_refs
             ]
             self.logic.create_opname(
                 code=code_field.value or "",
-                warehouse_id=self._parse_optional_id(warehouse_dropdown.value) or 0,
+                warehouse_id=self._parse_optional_id(warehouse_dropdown.value),
                 opname_date=date_field.value or "",
                 note=note_field.value or "",
                 lines=lines,

@@ -1,5 +1,6 @@
 # ---- file: modules/inventory/stock_card/stock_card_logic.py ----
 from __future__ import annotations
+from uuid import UUID
 
 import logging
 from decimal import Decimal
@@ -47,12 +48,12 @@ class StockCardLogic(BaseLogic):
         self.state.is_loading = False
         self._load_card()
 
-    def set_product(self, product_id: Optional[int]) -> None:
+    def set_product(self, product_id: Optional[UUID]) -> None:
         """Select a product and reload the card."""
         self.state.selected_product_id = product_id
         self._load_card()
 
-    def set_warehouse(self, warehouse_id: Optional[int]) -> None:
+    def set_warehouse(self, warehouse_id: Optional[UUID]) -> None:
         """Select a warehouse and reload the card."""
         self.state.selected_warehouse_id = warehouse_id
         self._load_card()

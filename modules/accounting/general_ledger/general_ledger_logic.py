@@ -1,5 +1,6 @@
 # ---- file: modules/accounting/general_ledger/general_ledger_logic.py ----
 from __future__ import annotations
+from uuid import UUID
 
 import logging
 from datetime import date
@@ -51,7 +52,7 @@ class GeneralLedgerLogic(BaseLogic):
         self.state.is_loading = False
         self._load_ledger()
 
-    def set_account(self, account_id: Optional[int]) -> None:
+    def set_account(self, account_id: Optional[UUID]) -> None:
         """Select an account and reload the ledger."""
         self.state.selected_account_id = account_id
         self._load_ledger()

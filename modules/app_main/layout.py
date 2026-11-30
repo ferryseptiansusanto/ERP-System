@@ -1,11 +1,12 @@
 # ---- file: layout.py ----
 from __future__ import annotations
 
-from typing import Callable, Optional
+from typing import Callable, List, Optional
 
 import flet as ft
 
 from core.theme import AppColors
+from modules.app_main.app_main_state import LocationOption
 
 # Action keys emitted by the account dropdown.
 ACTION_CHANGE_PASSWORD = "change_password"
@@ -18,10 +19,23 @@ class TopBar(ft.Container):
     def __init__(
         self,
         on_user_menu_action: Optional[Callable[[str], None]] = None,
+        on_location_change: Optional[Callable[[str], None]] = None,
         fallback_name: str = "",
     ) -> None:
         self._on_user_menu_action = on_user_menu_action
+        self._on_location_change = on_location_change
         self._fallback_name = fallback_name
+        self._location_label = ft.Text(
+            "", size=12, color=AppColors.TEXT_ON_DARK, visible=False
+        )
+        self._location_dropdown = ft.Dropdown(
+            width=280,
+            dense=True,
+            visible=False,
+            text_size=12,
+            border=ft.OutlineInputBorder(),
+            on_select=self._handle_location_change,
+        )
 
         self._avatar_text = ft.Text(
             self._initials(fallback_name), size=11, color=AppColors.TEXT_ON_DARK
@@ -67,6 +81,8 @@ class TopBar(ft.Container):
                     ft.Row(
                         spacing=5,
                         controls=[
+                            self._location_label,
+                            self._location_dropdown,
                             ft.IconButton(
                                 icon=ft.Icons.SEARCH,
                                 icon_color=AppColors.TEXT_ON_DARK_MUTED,
@@ -103,6 +119,32 @@ class TopBar(ft.Container):
             self.update()
         except RuntimeError:
             pass
+
+    def set_location_options(
+        self,
+        options: List[LocationOption],
+        selected_key: Optional[str],
+        error_message: str = "",
+    ) -> None:
+        self._location_dropdown.options = [
+            ft.dropdown.Option(key=option.key, text=option.label)
+            for option in options
+        ]
+        self._location_dropdown.value = selected_key
+
+        selected = next(
+            (option for option in options if option.key == selected_key), None
+        )
+        show_switcher = len(options) > 1
+        self._location_dropdown.visible = show_switcher
+        self._location_label.visible = (bool(options) and not show_switcher) or bool(
+            error_message
+        )
+        self._location_label.value = (
+            selected.label
+            if selected is not None
+            else error_message
+        )
 
     # ------------------------------------------------------------------
     # Builders
@@ -157,6 +199,11 @@ class TopBar(ft.Container):
         if callable(self._on_user_menu_action):
             self._on_user_menu_action(action)
 
+    def _handle_location_change(self, event: ft.ControlEvent) -> None:
+        selected_key = event.control.value
+        if selected_key and callable(self._on_location_change):
+            self._on_location_change(selected_key)
+
     @staticmethod
     def _initials(name: str) -> str:
         words = [w for w in (name or "").split() if w]
@@ -167,9 +214,13 @@ class TopBar(ft.Container):
 
 def layout_top(
     on_user_menu_action: Optional[Callable[[str], None]] = None,
+    on_location_change: Optional[Callable[[str], None]] = None,
 ) -> TopBar:
     """Build the top bar; the chip shows the logged-in user's full name."""
-    return TopBar(on_user_menu_action=on_user_menu_action)
+    return TopBar(
+        on_user_menu_action=on_user_menu_action,
+        on_location_change=on_location_change,
+    )
 
 
 def layout_header(on_dashboard_click=None):

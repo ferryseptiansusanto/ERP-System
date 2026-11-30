@@ -1,9 +1,10 @@
 # ---- file: modules/sales/sales_order/sales_order_logic.py ----
 from __future__ import annotations
+from uuid import UUID
 
 import logging
 from decimal import Decimal
-from typing import Callable, List, Tuple
+from typing import Callable, List, Tuple, Optional
 
 from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
@@ -74,10 +75,10 @@ class SalesOrderLogic(BaseLogic):
         self,
         code: str,
         order_date: str,
-        customer_id: int,
-        warehouse_id: int,
+        customer_id: Optional[UUID],
+        warehouse_id: Optional[UUID],
         note: str,
-        lines: List[Tuple[int, str, str]],
+        lines: List[Tuple[Optional[UUID], str, str]],
     ) -> None:
         code = code.strip()
         note = note.strip()
@@ -119,7 +120,7 @@ class SalesOrderLogic(BaseLogic):
 
         self._mutate(mutate, f"Sales order '{code}' berhasil dibuat.")
 
-    def delete_order(self, order_id: int) -> None:
+    def delete_order(self, order_id: UUID) -> None:
         def mutate(session: Session) -> None:
             order = self._get_order(session, order_id)
             session.delete(order)
@@ -165,18 +166,18 @@ class SalesOrderLogic(BaseLogic):
             for warehouse in load_warehouses(session)
         ]
 
-    def _get_order(self, session: Session, order_id: int) -> SalesOrder:
+    def _get_order(self, session: Session, order_id: UUID) -> SalesOrder:
         order = session.get(SalesOrder, order_id)
         if order is None:
             raise ValueError("Sales order tidak ditemukan.")
         return order
 
     def _parse_lines(
-        self, session: Session, lines: List[Tuple[int, str, str]]
-    ) -> List[Tuple[int, Decimal, Decimal]]:
+        self, session: Session, lines: List[Tuple[Optional[UUID], str, str]]
+    ) -> List[Tuple[Optional[UUID], Decimal, Decimal]]:
         if not lines:
             raise ValueError("Minimal satu baris produk wajib diisi.")
-        parsed: List[Tuple[int, Decimal, Decimal]] = []
+        parsed: List[Tuple[UUID, Decimal, Decimal]] = []
         for product_id, raw_quantity, raw_price in lines:
             if not product_id:
                 raise ValueError("Produk pada baris wajib dipilih.")

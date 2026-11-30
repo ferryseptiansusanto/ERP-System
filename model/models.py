@@ -4,6 +4,7 @@ import enum
 from datetime import datetime, date
 from decimal import Decimal
 from typing import List, Optional
+from uuid import UUID, uuid4
 
 from sqlalchemy import (
     Boolean,
@@ -11,12 +12,13 @@ from sqlalchemy import (
     DateTime,
     Enum,
     ForeignKey,
-    Index,
+    ForeignKeyConstraint,
     Integer,
     Numeric,
     String,
     Text,
     UniqueConstraint,
+    Uuid,
     func,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
@@ -36,7 +38,9 @@ class Base(DeclarativeBase):
 class AuditMixin:
     """Mixin standar untuk mencatat waktu dan status aktif setiap record."""
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), primary_key=True, default=uuid4
+    )
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
@@ -47,7 +51,7 @@ class AuditMixin:
         onupdate=func.now(),
         nullable=False,
     )
-    created_by_id: Mapped[Optional[int]] = mapped_column(
+    created_by_id: Mapped[Optional[UUID]] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL", use_alter=True),
         nullable=True,
     )
@@ -87,6 +91,11 @@ class InvoiceType(str, enum.Enum):
     VENDOR_BILL = "VENDOR_BILL"  # Utang (AP)
 
 
+class PermissionEffect(str, enum.Enum):
+    ALLOW = "ALLOW"
+    DENY = "DENY"
+
+
 # ==============================================================================
 # 1. CORE & AUTH MODULES (User, Role, Permission, Sequence, Audit Log)
 # ==============================================================================
@@ -98,6 +107,10 @@ class Role(AuditMixin, Base):
     code: Mapped[str] = mapped_column(String(50), unique=True, nullable=False)
     name: Mapped[str] = mapped_column(String(100), unique=True, nullable=False)
     description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    hierarchy_level: Mapped[int] = mapped_column(Integer, default=4, nullable=False)
+    scope_type: Mapped[str] = mapped_column(
+        String(20), default="BRANCH", nullable=False
+    )
 
     # Relationships
     users: Mapped[List["User"]] = relationship(
@@ -106,12 +119,17 @@ class Role(AuditMixin, Base):
     permissions: Mapped[List["RolePermission"]] = relationship(
         back_populates="role", cascade="all, delete-orphan"
     )
+    assignment_roles: Mapped[List["UserAssignmentRole"]] = relationship(
+        back_populates="role", cascade="all, delete-orphan"
+    )
 
 
 class Permission(Base):
     __tablename__ = "permissions"
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), primary_key=True, default=uuid4
+    )
     code: Mapped[str] = mapped_column(
         String(100), unique=True, nullable=False
     )  # e.g. 'sales.approve'
@@ -127,11 +145,13 @@ class RolePermission(Base):
         UniqueConstraint("role_id", "permission_id", name="uq_role_permission"),
     )
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    role_id: Mapped[int] = mapped_column(
+    id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), primary_key=True, default=uuid4
+    )
+    role_id: Mapped[UUID] = mapped_column(
         ForeignKey("roles.id", ondelete="CASCADE"), nullable=False
     )
-    permission_id: Mapped[int] = mapped_column(
+    permission_id: Mapped[UUID] = mapped_column(
         ForeignKey("permissions.id", ondelete="CASCADE"), nullable=False
     )
 
@@ -142,7 +162,9 @@ class RolePermission(Base):
 class User(Base):
     __tablename__ = "users"
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), primary_key=True, default=uuid4
+    )
     username: Mapped[str] = mapped_column(
         String(50), unique=True, index=True, nullable=False
     )
@@ -153,7 +175,10 @@ class User(Base):
     hashed_password: Mapped[str] = mapped_column(String(255), nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     is_superuser: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
-    role_id: Mapped[Optional[int]] = mapped_column(
+    is_superadmin: Mapped[bool] = mapped_column(
+        Boolean, default=False, nullable=False
+    )
+    role_id: Mapped[Optional[UUID]] = mapped_column(
         ForeignKey("roles.id", ondelete="RESTRICT"), nullable=True
     )
     created_at: Mapped[datetime] = mapped_column(
@@ -163,16 +188,36 @@ class User(Base):
     role: Mapped[Optional["Role"]] = relationship(
         back_populates="users", foreign_keys="User.role_id"
     )
+    branch_accesses: Mapped[List["UserBranchAccess"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+    company_accesses: Mapped[List["UserCompanyAccess"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+    assignments: Mapped[List["UserAssignment"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+    permission_overrides: Mapped[List["UserPermissionOverride"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
 
 
 class DocumentSequence(Base):
     """Generator penomoran dokumen otomatis (SO, PO, INV, GRN, dll)."""
 
     __tablename__ = "document_sequences"
+    __table_args__ = (
+        UniqueConstraint("branch_id", "doc_type", name="uq_sequence_branch_type"),
+    )
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), primary_key=True, default=uuid4
+    )
+    branch_id: Mapped[UUID] = mapped_column(
+        ForeignKey("branches.id", ondelete="CASCADE"), nullable=False
+    )
     doc_type: Mapped[str] = mapped_column(
-        String(30), unique=True, nullable=False
+        String(30), nullable=False
     )  # e.g. 'SO', 'PO', 'INV'
     prefix: Mapped[str] = mapped_column(String(20), nullable=False)  # e.g. 'SO/2026/'
     next_number: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
@@ -184,9 +229,13 @@ class AuditLog(Base):
 
     __tablename__ = "audit_logs"
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), primary_key=True, default=uuid4
+    )
     table_name: Mapped[str] = mapped_column(String(100), index=True, nullable=False)
-    record_id: Mapped[int] = mapped_column(Integer, index=True, nullable=False)
+    record_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), index=True, nullable=False
+    )
     action: Mapped[str] = mapped_column(
         String(20), nullable=False
     )  # CREATE, UPDATE, DELETE, APPROVE
@@ -196,7 +245,7 @@ class AuditLog(Base):
     new_values: Mapped[Optional[str]] = mapped_column(
         Text, nullable=True
     )  # JSON string
-    user_id: Mapped[Optional[int]] = mapped_column(
+    user_id: Mapped[Optional[UUID]] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
     timestamp: Mapped[datetime] = mapped_column(
@@ -225,18 +274,230 @@ class Company(AuditMixin, Base):
     )
 
     warehouses: Mapped[List["Warehouse"]] = relationship(back_populates="company")
+    branches: Mapped[List["Branch"]] = relationship(
+        back_populates="company", cascade="all, delete-orphan"
+    )
+    user_accesses: Mapped[List["UserCompanyAccess"]] = relationship(
+        back_populates="company", cascade="all, delete-orphan"
+    )
+
+
+class Branch(AuditMixin, Base):
+    __tablename__ = "branches"
+    __table_args__ = (
+        UniqueConstraint("company_id", "code", name="uq_branch_company_code"),
+        UniqueConstraint("id", "company_id", name="uq_branch_id_company"),
+    )
+
+    company_id: Mapped[UUID] = mapped_column(
+        ForeignKey("companies.id", ondelete="RESTRICT"), nullable=False
+    )
+    code: Mapped[str] = mapped_column(String(20), nullable=False)
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+
+    company: Mapped["Company"] = relationship(back_populates="branches")
+    warehouses: Mapped[List["Warehouse"]] = relationship(
+        back_populates="branch", viewonly=True
+    )
+    user_accesses: Mapped[List["UserBranchAccess"]] = relationship(
+        back_populates="branch", cascade="all, delete-orphan"
+    )
+
+
+class BranchScopedMixin:
+    """Branch ownership for operational records during the staged rollout."""
+
+    branch_id: Mapped[Optional[UUID]] = mapped_column(
+        ForeignKey("branches.id", ondelete="RESTRICT"), nullable=True, index=True
+    )
+
+
+class UserCompanyAccess(Base):
+    __tablename__ = "user_company_access"
+    __table_args__ = (
+        UniqueConstraint("user_id", "company_id", name="uq_user_company_access"),
+    )
+
+    id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), primary_key=True, default=uuid4
+    )
+    user_id: Mapped[UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    company_id: Mapped[UUID] = mapped_column(
+        ForeignKey("companies.id", ondelete="CASCADE"), nullable=False
+    )
+    is_default: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    user: Mapped["User"] = relationship(back_populates="company_accesses")
+    company: Mapped["Company"] = relationship(back_populates="user_accesses")
+
+
+class UserBranchAccess(Base):
+    __tablename__ = "user_branch_access"
+    __table_args__ = (
+        UniqueConstraint("user_id", "branch_id", name="uq_user_branch_access"),
+    )
+
+    id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), primary_key=True, default=uuid4
+    )
+    user_id: Mapped[UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    branch_id: Mapped[UUID] = mapped_column(
+        ForeignKey("branches.id", ondelete="CASCADE"), nullable=False
+    )
+    is_default: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    user: Mapped["User"] = relationship(back_populates="branch_accesses")
+    branch: Mapped["Branch"] = relationship(back_populates="user_accesses")
+
+
+class UserAssignment(Base):
+    __tablename__ = "user_assignments"
+    __table_args__ = (
+        UniqueConstraint("user_id", "company_id", name="uq_user_assignment_company"),
+        UniqueConstraint("id", "company_id", name="uq_user_assignment_id_company"),
+        ForeignKeyConstraint(
+            ["default_branch_id", "company_id"],
+            ["branches.id", "branches.company_id"],
+            name="fk_user_assignment_default_branch_company",
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), primary_key=True, default=uuid4
+    )
+    user_id: Mapped[UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    company_id: Mapped[UUID] = mapped_column(
+        ForeignKey("companies.id", ondelete="CASCADE"), nullable=False
+    )
+    default_branch_id: Mapped[Optional[UUID]] = mapped_column(
+        Uuid(as_uuid=True), nullable=True
+    )
+    is_all_branches: Mapped[bool] = mapped_column(
+        Boolean, default=False, nullable=False
+    )
+    is_default: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+
+    user: Mapped["User"] = relationship(back_populates="assignments")
+    company: Mapped["Company"] = relationship()
+    branches: Mapped[List["UserAssignmentBranch"]] = relationship(
+        back_populates="assignment", cascade="all, delete-orphan"
+    )
+    roles: Mapped[List["UserAssignmentRole"]] = relationship(
+        back_populates="assignment", cascade="all, delete-orphan"
+    )
+
+
+class UserAssignmentBranch(Base):
+    __tablename__ = "user_assignment_branches"
+    __table_args__ = (
+        UniqueConstraint(
+            "assignment_id", "branch_id", name="uq_user_assignment_branch"
+        ),
+        ForeignKeyConstraint(
+            ["assignment_id", "company_id"],
+            ["user_assignments.id", "user_assignments.company_id"],
+            name="fk_user_assignment_branch_assignment_company",
+        ),
+        ForeignKeyConstraint(
+            ["branch_id", "company_id"],
+            ["branches.id", "branches.company_id"],
+            name="fk_user_assignment_branch_branch_company",
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), primary_key=True, default=uuid4
+    )
+    assignment_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), nullable=False
+    )
+    company_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    branch_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+
+    assignment: Mapped["UserAssignment"] = relationship(back_populates="branches")
+    branch: Mapped["Branch"] = relationship(viewonly=True)
+
+
+class UserAssignmentRole(Base):
+    __tablename__ = "user_assignment_roles"
+    __table_args__ = (
+        UniqueConstraint("assignment_id", "role_id", name="uq_user_assignment_role"),
+    )
+
+    id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), primary_key=True, default=uuid4
+    )
+    assignment_id: Mapped[UUID] = mapped_column(
+        ForeignKey("user_assignments.id", ondelete="CASCADE"), nullable=False
+    )
+    role_id: Mapped[UUID] = mapped_column(
+        ForeignKey("roles.id", ondelete="RESTRICT"), nullable=False
+    )
+
+    assignment: Mapped["UserAssignment"] = relationship(back_populates="roles")
+    role: Mapped["Role"] = relationship(back_populates="assignment_roles")
+
+
+class UserPermissionOverride(Base):
+    __tablename__ = "user_permission_overrides"
+    __table_args__ = (
+        UniqueConstraint("user_id", "permission_id", name="uq_user_permission"),
+    )
+
+    id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), primary_key=True, default=uuid4
+    )
+    user_id: Mapped[UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    permission_id: Mapped[UUID] = mapped_column(
+        ForeignKey("permissions.id", ondelete="CASCADE"), nullable=False
+    )
+    effect: Mapped[PermissionEffect] = mapped_column(
+        Enum(PermissionEffect), nullable=False
+    )
+
+    user: Mapped["User"] = relationship(back_populates="permission_overrides")
+    permission: Mapped["Permission"] = relationship()
 
 
 class Warehouse(AuditMixin, Base):
     __tablename__ = "warehouses"
-
-    code: Mapped[str] = mapped_column(String(20), unique=True, nullable=False)
-    name: Mapped[str] = mapped_column(String(100), nullable=False)
-    company_id: Mapped[int] = mapped_column(
-        ForeignKey("companies.id", ondelete="RESTRICT"), nullable=False
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["branch_id", "company_id"],
+            ["branches.id", "branches.company_id"],
+            name="fk_warehouse_branch_company",
+        ),
     )
 
-    company: Mapped["Company"] = relationship(back_populates="warehouses")
+    code: Mapped[str] = mapped_column(String(20), nullable=False)
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    company_id: Mapped[UUID] = mapped_column(
+        ForeignKey("companies.id", ondelete="RESTRICT"), nullable=False
+    )
+    branch_id: Mapped[Optional[UUID]] = mapped_column(
+        Uuid(as_uuid=True), nullable=True
+    )
+
+    company: Mapped["Company"] = relationship(
+        back_populates="warehouses", foreign_keys="Warehouse.company_id"
+    )
+    branch: Mapped[Optional["Branch"]] = relationship(
+        back_populates="warehouses",
+        foreign_keys="[Warehouse.branch_id, Warehouse.company_id]",
+        viewonly=True,
+    )
 
 
 class Partner(AuditMixin, Base):
@@ -278,13 +539,19 @@ class UnitOfMeasure(AuditMixin, Base):
 
 class ChartOfAccounts(AuditMixin, Base):
     __tablename__ = "chart_of_accounts"
+    __table_args__ = (
+        UniqueConstraint("company_id", "code", name="uq_coa_company_code"),
+    )
 
-    code: Mapped[str] = mapped_column(String(30), unique=True, nullable=False)
+    company_id: Mapped[Optional[UUID]] = mapped_column(
+        ForeignKey("companies.id", ondelete="CASCADE"), nullable=True
+    )  # NULL denotes a shared template account.
+    code: Mapped[str] = mapped_column(String(30), nullable=False)
     name: Mapped[str] = mapped_column(String(150), nullable=False)
     account_type: Mapped[AccountType] = mapped_column(
         Enum(AccountType), nullable=False
     )
-    parent_id: Mapped[Optional[int]] = mapped_column(
+    parent_id: Mapped[Optional[UUID]] = mapped_column(
         ForeignKey("chart_of_accounts.id", ondelete="RESTRICT"), nullable=True
     )
 
@@ -299,18 +566,18 @@ class ProductCategory(AuditMixin, Base):
 
     code: Mapped[str] = mapped_column(String(30), unique=True, nullable=False)
     name: Mapped[str] = mapped_column(String(100), nullable=False)
-    parent_id: Mapped[Optional[int]] = mapped_column(
+    parent_id: Mapped[Optional[UUID]] = mapped_column(
         ForeignKey("product_categories.id", ondelete="RESTRICT"), nullable=True
     )
 
     # Integrasi otomatis akun akuntansi per kategori produk
-    inventory_account_id: Mapped[Optional[int]] = mapped_column(
+    inventory_account_id: Mapped[Optional[UUID]] = mapped_column(
         ForeignKey("chart_of_accounts.id", ondelete="RESTRICT"), nullable=True
     )
-    cogs_account_id: Mapped[Optional[int]] = mapped_column(
+    cogs_account_id: Mapped[Optional[UUID]] = mapped_column(
         ForeignKey("chart_of_accounts.id", ondelete="RESTRICT"), nullable=True
     )
-    revenue_account_id: Mapped[Optional[int]] = mapped_column(
+    revenue_account_id: Mapped[Optional[UUID]] = mapped_column(
         ForeignKey("chart_of_accounts.id", ondelete="RESTRICT"), nullable=True
     )
 
@@ -329,10 +596,10 @@ class Product(AuditMixin, Base):
     )
     name: Mapped[str] = mapped_column(String(150), index=True, nullable=False)
     description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    category_id: Mapped[Optional[int]] = mapped_column(
+    category_id: Mapped[Optional[UUID]] = mapped_column(
         ForeignKey("product_categories.id", ondelete="RESTRICT"), nullable=True
     )
-    uom_id: Mapped[Optional[int]] = mapped_column(
+    uom_id: Mapped[Optional[UUID]] = mapped_column(
         ForeignKey("uoms.id", ondelete="RESTRICT"), nullable=True
     )
     is_sellable: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
@@ -357,7 +624,7 @@ class Product(AuditMixin, Base):
 # ==============================================================================
 
 
-class StockMove(AuditMixin, Base):
+class StockMove(AuditMixin, BranchScopedMixin, Base):
     """Mutasi stok masuk/keluar/transfer/penyesuaian antar gudang."""
 
     __tablename__ = "stock_moves"
@@ -366,10 +633,10 @@ class StockMove(AuditMixin, Base):
     move_type: Mapped[StockMoveType] = mapped_column(
         Enum(StockMoveType), nullable=False
     )
-    warehouse_id: Mapped[int] = mapped_column(
+    warehouse_id: Mapped[UUID] = mapped_column(
         ForeignKey("warehouses.id", ondelete="RESTRICT"), nullable=False
     )
-    destination_warehouse_id: Mapped[Optional[int]] = mapped_column(
+    destination_warehouse_id: Mapped[Optional[UUID]] = mapped_column(
         ForeignKey("warehouses.id", ondelete="RESTRICT"), nullable=True
     )
     reference: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
@@ -392,11 +659,13 @@ class StockMove(AuditMixin, Base):
 class StockMoveLine(Base):
     __tablename__ = "stock_move_lines"
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    stock_move_id: Mapped[int] = mapped_column(
+    id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), primary_key=True, default=uuid4
+    )
+    stock_move_id: Mapped[UUID] = mapped_column(
         ForeignKey("stock_moves.id", ondelete="CASCADE"), nullable=False
     )
-    product_id: Mapped[int] = mapped_column(
+    product_id: Mapped[UUID] = mapped_column(
         ForeignKey("products.id", ondelete="RESTRICT"), nullable=False
     )
     quantity: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
@@ -405,13 +674,13 @@ class StockMoveLine(Base):
     product: Mapped["Product"] = relationship()
 
 
-class StockOpname(AuditMixin, Base):
+class StockOpname(AuditMixin, BranchScopedMixin, Base):
     """Header stock opname (penyesuaian fisik persediaan)."""
 
     __tablename__ = "stock_opnames"
 
     code: Mapped[str] = mapped_column(String(30), unique=True, nullable=False)
-    warehouse_id: Mapped[int] = mapped_column(
+    warehouse_id: Mapped[UUID] = mapped_column(
         ForeignKey("warehouses.id", ondelete="RESTRICT"), nullable=False
     )
     opname_date: Mapped[date] = mapped_column(Date, nullable=False)
@@ -429,11 +698,13 @@ class StockOpname(AuditMixin, Base):
 class StockOpnameLine(Base):
     __tablename__ = "stock_opname_lines"
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    stock_opname_id: Mapped[int] = mapped_column(
+    id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), primary_key=True, default=uuid4
+    )
+    stock_opname_id: Mapped[UUID] = mapped_column(
         ForeignKey("stock_opnames.id", ondelete="CASCADE"), nullable=False
     )
-    product_id: Mapped[int] = mapped_column(
+    product_id: Mapped[UUID] = mapped_column(
         ForeignKey("products.id", ondelete="RESTRICT"), nullable=False
     )
     system_quantity: Mapped[Decimal] = mapped_column(
@@ -452,17 +723,17 @@ class StockOpnameLine(Base):
 # ==============================================================================
 
 
-class PurchaseRequest(AuditMixin, Base):
+class PurchaseRequest(AuditMixin, BranchScopedMixin, Base):
     """Purchase Request (PR) — permintaan pembelian barang."""
 
     __tablename__ = "purchase_requests"
 
     code: Mapped[str] = mapped_column(String(30), unique=True, nullable=False)
     request_date: Mapped[date] = mapped_column(Date, nullable=False)
-    warehouse_id: Mapped[int] = mapped_column(
+    warehouse_id: Mapped[UUID] = mapped_column(
         ForeignKey("warehouses.id", ondelete="RESTRICT"), nullable=False
     )
-    requested_by_id: Mapped[Optional[int]] = mapped_column(
+    requested_by_id: Mapped[Optional[UUID]] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
     status: Mapped[DocumentStatus] = mapped_column(
@@ -482,11 +753,13 @@ class PurchaseRequest(AuditMixin, Base):
 class PurchaseRequestLine(Base):
     __tablename__ = "purchase_request_lines"
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    purchase_request_id: Mapped[int] = mapped_column(
+    id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), primary_key=True, default=uuid4
+    )
+    purchase_request_id: Mapped[UUID] = mapped_column(
         ForeignKey("purchase_requests.id", ondelete="CASCADE"), nullable=False
     )
-    product_id: Mapped[int] = mapped_column(
+    product_id: Mapped[UUID] = mapped_column(
         ForeignKey("products.id", ondelete="RESTRICT"), nullable=False
     )
     quantity: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
@@ -497,20 +770,20 @@ class PurchaseRequestLine(Base):
     product: Mapped["Product"] = relationship()
 
 
-class PurchaseOrder(AuditMixin, Base):
+class PurchaseOrder(AuditMixin, BranchScopedMixin, Base):
     """Purchase Order (PO) — pesanan pembelian ke vendor."""
 
     __tablename__ = "purchase_orders"
 
     code: Mapped[str] = mapped_column(String(30), unique=True, nullable=False)
     order_date: Mapped[date] = mapped_column(Date, nullable=False)
-    vendor_id: Mapped[int] = mapped_column(
+    vendor_id: Mapped[UUID] = mapped_column(
         ForeignKey("partners.id", ondelete="RESTRICT"), nullable=False
     )
-    warehouse_id: Mapped[int] = mapped_column(
+    warehouse_id: Mapped[UUID] = mapped_column(
         ForeignKey("warehouses.id", ondelete="RESTRICT"), nullable=False
     )
-    purchase_request_id: Mapped[Optional[int]] = mapped_column(
+    purchase_request_id: Mapped[Optional[UUID]] = mapped_column(
         ForeignKey("purchase_requests.id", ondelete="SET NULL"), nullable=True
     )
     status: Mapped[DocumentStatus] = mapped_column(
@@ -529,11 +802,13 @@ class PurchaseOrder(AuditMixin, Base):
 class PurchaseOrderLine(Base):
     __tablename__ = "purchase_order_lines"
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    purchase_order_id: Mapped[int] = mapped_column(
+    id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), primary_key=True, default=uuid4
+    )
+    purchase_order_id: Mapped[UUID] = mapped_column(
         ForeignKey("purchase_orders.id", ondelete="CASCADE"), nullable=False
     )
-    product_id: Mapped[int] = mapped_column(
+    product_id: Mapped[UUID] = mapped_column(
         ForeignKey("products.id", ondelete="RESTRICT"), nullable=False
     )
     quantity: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
@@ -545,20 +820,20 @@ class PurchaseOrderLine(Base):
     product: Mapped["Product"] = relationship()
 
 
-class GoodsReceipt(AuditMixin, Base):
+class GoodsReceipt(AuditMixin, BranchScopedMixin, Base):
     """Goods Receipt (GRN) — penerimaan barang dari vendor."""
 
     __tablename__ = "goods_receipts"
 
     code: Mapped[str] = mapped_column(String(30), unique=True, nullable=False)
     receipt_date: Mapped[date] = mapped_column(Date, nullable=False)
-    purchase_order_id: Mapped[Optional[int]] = mapped_column(
+    purchase_order_id: Mapped[Optional[UUID]] = mapped_column(
         ForeignKey("purchase_orders.id", ondelete="SET NULL"), nullable=True
     )
-    vendor_id: Mapped[int] = mapped_column(
+    vendor_id: Mapped[UUID] = mapped_column(
         ForeignKey("partners.id", ondelete="RESTRICT"), nullable=False
     )
-    warehouse_id: Mapped[int] = mapped_column(
+    warehouse_id: Mapped[UUID] = mapped_column(
         ForeignKey("warehouses.id", ondelete="RESTRICT"), nullable=False
     )
     status: Mapped[DocumentStatus] = mapped_column(
@@ -577,11 +852,13 @@ class GoodsReceipt(AuditMixin, Base):
 class GoodsReceiptLine(Base):
     __tablename__ = "goods_receipt_lines"
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    goods_receipt_id: Mapped[int] = mapped_column(
+    id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), primary_key=True, default=uuid4
+    )
+    goods_receipt_id: Mapped[UUID] = mapped_column(
         ForeignKey("goods_receipts.id", ondelete="CASCADE"), nullable=False
     )
-    product_id: Mapped[int] = mapped_column(
+    product_id: Mapped[UUID] = mapped_column(
         ForeignKey("products.id", ondelete="RESTRICT"), nullable=False
     )
     quantity: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
@@ -590,7 +867,7 @@ class GoodsReceiptLine(Base):
     product: Mapped["Product"] = relationship()
 
 
-class VendorBill(AuditMixin, Base):
+class VendorBill(AuditMixin, BranchScopedMixin, Base):
     """Vendor Bill — tagihan/utang dari vendor (Accounts Payable)."""
 
     __tablename__ = "vendor_bills"
@@ -598,10 +875,10 @@ class VendorBill(AuditMixin, Base):
     code: Mapped[str] = mapped_column(String(30), unique=True, nullable=False)
     bill_date: Mapped[date] = mapped_column(Date, nullable=False)
     due_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
-    vendor_id: Mapped[int] = mapped_column(
+    vendor_id: Mapped[UUID] = mapped_column(
         ForeignKey("partners.id", ondelete="RESTRICT"), nullable=False
     )
-    purchase_order_id: Mapped[Optional[int]] = mapped_column(
+    purchase_order_id: Mapped[Optional[UUID]] = mapped_column(
         ForeignKey("purchase_orders.id", ondelete="SET NULL"), nullable=True
     )
     status: Mapped[DocumentStatus] = mapped_column(
@@ -619,11 +896,13 @@ class VendorBill(AuditMixin, Base):
 class VendorBillLine(Base):
     __tablename__ = "vendor_bill_lines"
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    vendor_bill_id: Mapped[int] = mapped_column(
+    id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), primary_key=True, default=uuid4
+    )
+    vendor_bill_id: Mapped[UUID] = mapped_column(
         ForeignKey("vendor_bills.id", ondelete="CASCADE"), nullable=False
     )
-    product_id: Mapped[int] = mapped_column(
+    product_id: Mapped[UUID] = mapped_column(
         ForeignKey("products.id", ondelete="RESTRICT"), nullable=False
     )
     description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
@@ -643,17 +922,17 @@ class VendorBillLine(Base):
 # ==============================================================================
 
 
-class Quotation(AuditMixin, Base):
+class Quotation(AuditMixin, BranchScopedMixin, Base):
     """Quotation — penawaran harga ke customer."""
 
     __tablename__ = "quotations"
 
     code: Mapped[str] = mapped_column(String(30), unique=True, nullable=False)
     quotation_date: Mapped[date] = mapped_column(Date, nullable=False)
-    customer_id: Mapped[int] = mapped_column(
+    customer_id: Mapped[UUID] = mapped_column(
         ForeignKey("partners.id", ondelete="RESTRICT"), nullable=False
     )
-    warehouse_id: Mapped[Optional[int]] = mapped_column(
+    warehouse_id: Mapped[Optional[UUID]] = mapped_column(
         ForeignKey("warehouses.id", ondelete="RESTRICT"), nullable=True
     )
     valid_until: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
@@ -672,11 +951,13 @@ class Quotation(AuditMixin, Base):
 class QuotationLine(Base):
     __tablename__ = "quotation_lines"
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    quotation_id: Mapped[int] = mapped_column(
+    id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), primary_key=True, default=uuid4
+    )
+    quotation_id: Mapped[UUID] = mapped_column(
         ForeignKey("quotations.id", ondelete="CASCADE"), nullable=False
     )
-    product_id: Mapped[int] = mapped_column(
+    product_id: Mapped[UUID] = mapped_column(
         ForeignKey("products.id", ondelete="RESTRICT"), nullable=False
     )
     quantity: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
@@ -688,20 +969,20 @@ class QuotationLine(Base):
     product: Mapped["Product"] = relationship()
 
 
-class SalesOrder(AuditMixin, Base):
+class SalesOrder(AuditMixin, BranchScopedMixin, Base):
     """Sales Order (SO) — pesanan penjualan dari customer."""
 
     __tablename__ = "sales_orders"
 
     code: Mapped[str] = mapped_column(String(30), unique=True, nullable=False)
     order_date: Mapped[date] = mapped_column(Date, nullable=False)
-    customer_id: Mapped[int] = mapped_column(
+    customer_id: Mapped[UUID] = mapped_column(
         ForeignKey("partners.id", ondelete="RESTRICT"), nullable=False
     )
-    warehouse_id: Mapped[int] = mapped_column(
+    warehouse_id: Mapped[UUID] = mapped_column(
         ForeignKey("warehouses.id", ondelete="RESTRICT"), nullable=False
     )
-    quotation_id: Mapped[Optional[int]] = mapped_column(
+    quotation_id: Mapped[Optional[UUID]] = mapped_column(
         ForeignKey("quotations.id", ondelete="SET NULL"), nullable=True
     )
     status: Mapped[DocumentStatus] = mapped_column(
@@ -720,11 +1001,13 @@ class SalesOrder(AuditMixin, Base):
 class SalesOrderLine(Base):
     __tablename__ = "sales_order_lines"
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    sales_order_id: Mapped[int] = mapped_column(
+    id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), primary_key=True, default=uuid4
+    )
+    sales_order_id: Mapped[UUID] = mapped_column(
         ForeignKey("sales_orders.id", ondelete="CASCADE"), nullable=False
     )
-    product_id: Mapped[int] = mapped_column(
+    product_id: Mapped[UUID] = mapped_column(
         ForeignKey("products.id", ondelete="RESTRICT"), nullable=False
     )
     quantity: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
@@ -736,20 +1019,20 @@ class SalesOrderLine(Base):
     product: Mapped["Product"] = relationship()
 
 
-class DeliveryOrder(AuditMixin, Base):
+class DeliveryOrder(AuditMixin, BranchScopedMixin, Base):
     """Delivery Order (DO) — surat jalan pengiriman ke customer."""
 
     __tablename__ = "delivery_orders"
 
     code: Mapped[str] = mapped_column(String(30), unique=True, nullable=False)
     delivery_date: Mapped[date] = mapped_column(Date, nullable=False)
-    customer_id: Mapped[int] = mapped_column(
+    customer_id: Mapped[UUID] = mapped_column(
         ForeignKey("partners.id", ondelete="RESTRICT"), nullable=False
     )
-    warehouse_id: Mapped[int] = mapped_column(
+    warehouse_id: Mapped[UUID] = mapped_column(
         ForeignKey("warehouses.id", ondelete="RESTRICT"), nullable=False
     )
-    sales_order_id: Mapped[Optional[int]] = mapped_column(
+    sales_order_id: Mapped[Optional[UUID]] = mapped_column(
         ForeignKey("sales_orders.id", ondelete="SET NULL"), nullable=True
     )
     status: Mapped[DocumentStatus] = mapped_column(
@@ -768,11 +1051,13 @@ class DeliveryOrder(AuditMixin, Base):
 class DeliveryOrderLine(Base):
     __tablename__ = "delivery_order_lines"
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    delivery_order_id: Mapped[int] = mapped_column(
+    id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), primary_key=True, default=uuid4
+    )
+    delivery_order_id: Mapped[UUID] = mapped_column(
         ForeignKey("delivery_orders.id", ondelete="CASCADE"), nullable=False
     )
-    product_id: Mapped[int] = mapped_column(
+    product_id: Mapped[UUID] = mapped_column(
         ForeignKey("products.id", ondelete="RESTRICT"), nullable=False
     )
     quantity: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
@@ -781,7 +1066,7 @@ class DeliveryOrderLine(Base):
     product: Mapped["Product"] = relationship()
 
 
-class CustomerInvoice(AuditMixin, Base):
+class CustomerInvoice(AuditMixin, BranchScopedMixin, Base):
     """Customer Invoice — faktur/tagihan penjualan (Accounts Receivable)."""
 
     __tablename__ = "customer_invoices"
@@ -789,10 +1074,10 @@ class CustomerInvoice(AuditMixin, Base):
     code: Mapped[str] = mapped_column(String(30), unique=True, nullable=False)
     invoice_date: Mapped[date] = mapped_column(Date, nullable=False)
     due_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
-    customer_id: Mapped[int] = mapped_column(
+    customer_id: Mapped[UUID] = mapped_column(
         ForeignKey("partners.id", ondelete="RESTRICT"), nullable=False
     )
-    sales_order_id: Mapped[Optional[int]] = mapped_column(
+    sales_order_id: Mapped[Optional[UUID]] = mapped_column(
         ForeignKey("sales_orders.id", ondelete="SET NULL"), nullable=True
     )
     status: Mapped[DocumentStatus] = mapped_column(
@@ -812,11 +1097,13 @@ class CustomerInvoice(AuditMixin, Base):
 class CustomerInvoiceLine(Base):
     __tablename__ = "customer_invoice_lines"
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    customer_invoice_id: Mapped[int] = mapped_column(
+    id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), primary_key=True, default=uuid4
+    )
+    customer_invoice_id: Mapped[UUID] = mapped_column(
         ForeignKey("customer_invoices.id", ondelete="CASCADE"), nullable=False
     )
-    product_id: Mapped[int] = mapped_column(
+    product_id: Mapped[UUID] = mapped_column(
         ForeignKey("products.id", ondelete="RESTRICT"), nullable=False
     )
     description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
@@ -838,7 +1125,7 @@ class CustomerInvoiceLine(Base):
 # ==============================================================================
 
 
-class JournalEntry(AuditMixin, Base):
+class JournalEntry(AuditMixin, BranchScopedMixin, Base):
     """Journal entry header (jurnal umum)."""
 
     __tablename__ = "journal_entries"
@@ -858,11 +1145,13 @@ class JournalEntry(AuditMixin, Base):
 class JournalEntryLine(Base):
     __tablename__ = "journal_entry_lines"
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    journal_entry_id: Mapped[int] = mapped_column(
+    id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), primary_key=True, default=uuid4
+    )
+    journal_entry_id: Mapped[UUID] = mapped_column(
         ForeignKey("journal_entries.id", ondelete="CASCADE"), nullable=False
     )
-    account_id: Mapped[int] = mapped_column(
+    account_id: Mapped[UUID] = mapped_column(
         ForeignKey("chart_of_accounts.id", ondelete="RESTRICT"), nullable=False
     )
     debit: Mapped[Decimal] = mapped_column(

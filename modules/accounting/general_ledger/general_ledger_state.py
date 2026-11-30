@@ -1,5 +1,6 @@
 # ---- file: modules/accounting/general_ledger/general_ledger_state.py ----
 from __future__ import annotations
+from uuid import UUID
 
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -24,7 +25,7 @@ class GeneralLedgerState:
     """In-memory state for the General Ledger (Buku Besar) module."""
 
     accounts: List[AccountOption] = field(default_factory=list)
-    selected_account_id: Optional[int] = None
+    selected_account_id: Optional[UUID] = None
     as_of_date: str = ""
     balance: Decimal = Decimal("0")
     ledger_rows: List[LedgerRow] = field(default_factory=list)

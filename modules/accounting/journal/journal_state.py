@@ -1,5 +1,6 @@
 # ---- file: modules/accounting/journal/journal_state.py ----
 from __future__ import annotations
+from uuid import UUID
 
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -12,7 +13,7 @@ from modules.accounting.accounting_options import AccountOption
 class JournalSnapshot:
     """Lightweight snapshot of a journal entry for UI rendering."""
 
-    id: int
+    id: UUID
     code: str
     entry_date: str
     status: str
