@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any, Callable, List, Optional
 from uuid import UUID
 
 if TYPE_CHECKING:
+    from core.permissions import EffectivePermissions
     from model.models import User
 
 
@@ -58,6 +59,9 @@ class AppMainState:
         self.location_options: List[LocationOption] = []
         self.active_location_key: Optional[str] = None
         self.location_error_message: str = ""
+        # Effective permissions for the current user in the active location.
+        # None means "not resolved yet"; an empty set means deny-all.
+        self.permissions: Optional["EffectivePermissions"] = None
         # True shows the role dashboard instead of a module view.
         self.show_dashboard: bool = True
 
@@ -76,3 +80,25 @@ class AppMainState:
             ),
             None,
         )
+
+    def can(self, code: str) -> bool:
+        """Return ``True`` when the active context allows ``code``.
+
+        Deny-by-default: while permissions are unresolved nothing is allowed.
+        """
+        permissions = self.permissions
+        if permissions is None:
+            return False
+        return permissions.allows(code)
+
+    def can_action(self, module_id: str, action: str) -> bool:
+        """Return ``True`` when the active context allows ``module.action``."""
+        return self.can(f"{module_id}.{action}")
+
+    def can_view_module(self, module_id: str) -> bool:
+        """Return ``True`` when the module may be opened at all."""
+        return self.can_action(module_id, "view")
+
+    def permissions_resolved(self) -> bool:
+        """True once the permission set for this session has been loaded."""
+        return self.permissions is not None

@@ -4,12 +4,14 @@ from uuid import UUID
 
 import logging
 from decimal import Decimal
+from typing import TYPE_CHECKING
 from typing import Callable, List, Tuple, Optional
 
 from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
+from core.access_scope import AccessScope
 from core.base_logic import BaseLogic
 from core.database import get_db_session
 from model.models import (
@@ -40,14 +42,28 @@ from modules.purchasing.purchasing_service import (
     parse_decimal,
 )
 
+if TYPE_CHECKING:
+    from core.permissions import EffectivePermissions
+
 logger = logging.getLogger(__name__)
 
 
 class GoodsReceiptLogic(BaseLogic):
     """Business logic and data access for the Goods Receipt module."""
 
-    def __init__(self, state: GoodsReceiptState, on_change: Callable[[], None]) -> None:
-        super().__init__(state, on_change)
+    module_id = "purchasing_goods_receipt"
+
+    def __init__(
+        self,
+        state: GoodsReceiptState,
+        on_change: Callable[[], None],
+        scope: Optional[AccessScope] = None,
+        permissions: Optional["EffectivePermissions"] = None,
+    ) -> None:
+        super().__init__(state, on_change, permissions=permissions)
+        self.scope = (
+            scope if scope is not None else AccessScope.unresolved()
+        )
 
     # ------------------------------------------------------------------
     # Public API
@@ -87,6 +103,8 @@ class GoodsReceiptLogic(BaseLogic):
         note = note.strip()
 
         def mutate(session: Session) -> None:
+            self._require("create")
+            self.scope.require_branch("menyimpan data")
             if not code:
                 raise ValueError("Nomor dokumen wajib diisi.")
             if not vendor_id:
@@ -104,6 +122,7 @@ class GoodsReceiptLogic(BaseLogic):
             parsed_lines = self._parse_lines(session, lines)
 
             receipt = GoodsReceipt(
+                **self.scope.stamp(),
                 code=code,
                 receipt_date=parsed_date,
                 vendor_id=vendor_id,
@@ -149,6 +168,7 @@ class GoodsReceiptLogic(BaseLogic):
 
     def delete_receipt(self, receipt_id: UUID) -> None:
         def mutate(session: Session) -> None:
+            self._require("delete")
             receipt = self._get_receipt(session, receipt_id)
             if receipt.status == DocumentStatus.DONE:
                 raise ValueError("Receipt yang sudah diproses tidak dapat dihapus.")
@@ -174,6 +194,7 @@ class GoodsReceiptLogic(BaseLogic):
                     GoodsReceipt.note.ilike(like),
                 )
             )
+        query = self.scope.apply(query, GoodsReceipt)
         receipts = query.order_by(GoodsReceipt.id.desc()).all()
         return [self._to_snapshot(receipt) for receipt in receipts]
 
@@ -197,8 +218,10 @@ class GoodsReceiptLogic(BaseLogic):
 
     def _get_receipt(self, session: Session, receipt_id: UUID) -> GoodsReceipt:
         receipt = session.get(GoodsReceipt, receipt_id)
-        if receipt is None:
-            raise ValueError("Goods receipt tidak ditemukan.")
+        if receipt is None or not self.scope.matches(
+            receipt.company_id, receipt.branch_id
+        ):
+            raise ValueError("Goods receipt tidak ditemukan pada cabang aktif.")
         return receipt
 
     def _parse_lines(

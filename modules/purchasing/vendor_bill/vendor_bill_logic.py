@@ -5,12 +5,14 @@ from uuid import UUID
 import logging
 from datetime import date
 from decimal import Decimal
+from typing import TYPE_CHECKING
 from typing import Callable, List, Optional, Tuple
 
 from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
+from core.access_scope import AccessScope
 from core.base_logic import BaseLogic
 from core.database import get_db_session
 from model.models import (
@@ -32,14 +34,28 @@ from modules.purchasing.vendor_bill.vendor_bill_state import (
     VendorBillState,
 )
 
+if TYPE_CHECKING:
+    from core.permissions import EffectivePermissions
+
 logger = logging.getLogger(__name__)
 
 
 class VendorBillLogic(BaseLogic):
     """Business logic and data access for the Vendor Bill module."""
 
-    def __init__(self, state: VendorBillState, on_change: Callable[[], None]) -> None:
-        super().__init__(state, on_change)
+    module_id = "purchasing_vendor_bill"
+
+    def __init__(
+        self,
+        state: VendorBillState,
+        on_change: Callable[[], None],
+        scope: Optional[AccessScope] = None,
+        permissions: Optional["EffectivePermissions"] = None,
+    ) -> None:
+        super().__init__(state, on_change, permissions=permissions)
+        self.scope = (
+            scope if scope is not None else AccessScope.unresolved()
+        )
 
     # ------------------------------------------------------------------
     # Public API
@@ -78,6 +94,8 @@ class VendorBillLogic(BaseLogic):
         note = note.strip()
 
         def mutate(session: Session) -> None:
+            self._require("create")
+            self.scope.require_branch("menyimpan data")
             if not code:
                 raise ValueError("Nomor dokumen wajib diisi.")
             if not vendor_id:
@@ -92,6 +110,7 @@ class VendorBillLogic(BaseLogic):
             parsed_lines = self._parse_lines(session, lines)
 
             bill = VendorBill(
+                **self.scope.stamp(),
                 code=code,
                 bill_date=parsed_date,
                 due_date=parsed_due_date,
@@ -114,6 +133,7 @@ class VendorBillLogic(BaseLogic):
 
     def delete_bill(self, bill_id: UUID) -> None:
         def mutate(session: Session) -> None:
+            self._require("delete")
             bill = self._get_bill(session, bill_id)
             session.delete(bill)
 
@@ -136,6 +156,7 @@ class VendorBillLogic(BaseLogic):
                     VendorBill.note.ilike(like),
                 )
             )
+        query = self.scope.apply(query, VendorBill)
         bills = query.order_by(VendorBill.id.desc()).all()
         return [self._to_snapshot(bill) for bill in bills]
 
@@ -153,8 +174,10 @@ class VendorBillLogic(BaseLogic):
 
     def _get_bill(self, session: Session, bill_id: UUID) -> VendorBill:
         bill = session.get(VendorBill, bill_id)
-        if bill is None:
-            raise ValueError("Vendor bill tidak ditemukan.")
+        if bill is None or not self.scope.matches(
+            bill.company_id, bill.branch_id
+        ):
+            raise ValueError("Vendor bill tidak ditemukan pada cabang aktif.")
         return bill
 
     def _parse_lines(

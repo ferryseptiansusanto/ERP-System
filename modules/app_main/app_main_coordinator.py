@@ -7,8 +7,10 @@ from typing import Dict, List
 
 import flet as ft
 
+from core.access_scope import AccessScope, scope_from_location
 from core.database import get_db_session, warm_up_database
 from core.module_catalog import MODULE_BY_ID
+from core.permissions import resolve_permissions
 from model.models import (
     Branch,
     Company,
@@ -150,15 +152,52 @@ class AppMainCoordinator:
             )
         self.logic.set_location_options(options, default_key)
         self.logic.set_current_user(user)
+        self._refresh_permissions()
 
     def _handle_location_change(self, key: str) -> None:
         previous_key = self.state.active_location_key
         if not self.logic.select_location(key) or previous_key == key:
             return
+        # Roles are attached per company assignment, so switching location can
+        # change the effective permission set.
+        self._refresh_permissions()
+        scope = self._current_scope()
         for coordinator in self._module_instances.values():
-            refresh = getattr(getattr(coordinator, "logic", None), "refresh", None)
+            logic = getattr(coordinator, "logic", None)
+            # Cached modules captured the previous scope at construction time;
+            # re-point them so their next query is filtered correctly.
+            if logic is not None and hasattr(logic, "scope"):
+                logic.scope = scope
+            # Permission set changes with the company, so re-point it too.
+            if logic is not None and hasattr(logic, "permissions"):
+                logic.permissions = self.state.permissions
+            refresh = getattr(logic, "refresh", None)
             if callable(refresh):
                 refresh()
+        # Permissions changed with the location, so the sidebar and content
+        # must be rebuilt even when no module was opened yet.
+        self.logic.notify_change()
+
+    def _refresh_permissions(self) -> None:
+        """Resolve permissions for the signed-in user in the active location."""
+        user = self.state.current_user
+        if user is None:
+            self.state.permissions = None
+            return
+        location = self.state.active_location
+        try:
+            with get_db_session() as session:
+                self.state.permissions = resolve_permissions(
+                    session,
+                    user.id,
+                    company_id=location.company_id if location else None,
+                    branch_id=location.branch_id if location else None,
+                )
+        except SQLAlchemyError:
+            logging.getLogger(__name__).exception("Failed to resolve permissions")
+            # Deny-by-default on failure instead of leaking access.
+            self.state.permissions = None
+            self.state.location_error_message = "Gagal memuat izin pengguna."
 
     def _load_location_options(
         self, user: User
@@ -413,12 +452,13 @@ class AppMainCoordinator:
 
     def _handle_dashboard_action(self, action: DashboardAction) -> None:
         """Navigate to the module behind a dashboard shortcut."""
-        if not self.logic.open_module(action.category_id, action.module_id):
-            logging.getLogger(__name__).warning(
-                "Dashboard shortcut target not found: %s/%s",
-                action.category_id,
-                action.module_id,
-            )
+        if self.logic.open_module(action.category_id, action.module_id):
+            return
+        logging.getLogger(__name__).warning(
+            "Dashboard shortcut unavailable (missing or not permitted): %s/%s",
+            action.category_id,
+            action.module_id,
+        )
 
     # ------------------------------------------------------------------
     # Account menu (top bar chip dropdown)
@@ -530,6 +570,7 @@ class AppMainCoordinator:
                         factory=lambda: CompanyCoordinator(
                             page=self.page,
                             current_user=self.logic.state.current_user,
+                            permissions=self.state.permissions,
                         ),
                     ),
                     self._spec(
@@ -654,15 +695,26 @@ class AppMainCoordinator:
                         factory=lambda: UserCoordinator(
                             page=self.page,
                             current_user=self.logic.state.current_user,
+                            permissions=self.state.permissions,
                         ),
                     ),
-                    self._spec(
-                        "role_manager", "Role & Permission",
-                        ft.Icons.BADGE, RoleCoordinator,
+                    ModuleSpec(
+                        id="role_manager",
+                        title="Role & Permission",
+                        icon=ft.Icons.BADGE,
+                        factory=lambda: RoleCoordinator(
+                            page=self.page,
+                            current_user=self.logic.state.current_user,
+                            permissions=self.state.permissions,
+                        ),
                     ),
                 ],
             ),
         ]
+
+    def _current_scope(self) -> AccessScope:
+        """Return the data scope for the location currently selected."""
+        return scope_from_location(self.state.active_location)
 
     def _spec(
         self,
@@ -676,7 +728,11 @@ class AppMainCoordinator:
             id=module_id,
             title=title,
             icon=icon,
-            factory=lambda: coordinator_cls(page=self.page),
+            factory=lambda: coordinator_cls(
+                page=self.page,
+                scope=self._current_scope(),
+                permissions=self.state.permissions,
+            ),
         )
 
     # ------------------------------------------------------------------
@@ -690,6 +746,14 @@ class AppMainCoordinator:
         instead of rebuilding the whole Flet control tree — which used to happen
         on every render, including simple sidebar toggles.
         """
+        # Defence in depth: the sidebar hides forbidden modules, but this path
+        # is also reached from dashboard shortcuts and cached views.
+        if not self.state.can_view_module(spec.id):
+            logging.getLogger(__name__).warning(
+                "Blocked access to module without permission: %s", spec.id
+            )
+            return self.view._build_no_access_state()
+
         cached = self._module_views.get(spec.id)
 
         if cached is None:

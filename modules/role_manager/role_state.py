@@ -59,6 +59,8 @@ class RoleState:
     roles: List[RoleItem] = field(default_factory=list)
     # Fixed permission catalog (module -> actions) with usage counts.
     catalog: List[ModulePermissionRow] = field(default_factory=list)
+    # Acting user's hierarchy level for the current session (0 = unrestricted).
+    acting_level: int = 0
     search_query: str = ""
     is_loading: bool = False
     error_message: str = ""

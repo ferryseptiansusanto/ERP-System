@@ -5,12 +5,14 @@ from uuid import UUID
 import logging
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
+from typing import TYPE_CHECKING
 from typing import Callable, List, Tuple, Optional
 
 from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
+from core.access_scope import AccessScope
 from core.base_logic import BaseLogic
 from core.database import get_db_session
 from model.models import (
@@ -31,14 +33,28 @@ from modules.inventory.stock_opname.stock_opname_state import (
     WarehouseOption,
 )
 
+if TYPE_CHECKING:
+    from core.permissions import EffectivePermissions
+
 logger = logging.getLogger(__name__)
 
 
 class StockOpnameLogic(BaseLogic):
     """Business logic and data access for the Stock Opname module."""
 
-    def __init__(self, state: StockOpnameState, on_change: Callable[[], None]) -> None:
-        super().__init__(state, on_change)
+    module_id = "inventory_stock_opname"
+
+    def __init__(
+        self,
+        state: StockOpnameState,
+        on_change: Callable[[], None],
+        scope: Optional[AccessScope] = None,
+        permissions: Optional["EffectivePermissions"] = None,
+    ) -> None:
+        super().__init__(state, on_change, permissions=permissions)
+        self.scope = (
+            scope if scope is not None else AccessScope.unresolved()
+        )
 
     # ------------------------------------------------------------------
     # Public API
@@ -76,6 +92,8 @@ class StockOpnameLogic(BaseLogic):
         note = note.strip()
 
         def mutate(session: Session) -> None:
+            self._require("create")
+            self.scope.require_branch("menyimpan data")
             if not code:
                 raise ValueError("Nomor dokumen opname wajib diisi.")
             if not warehouse_id:
@@ -89,6 +107,7 @@ class StockOpnameLogic(BaseLogic):
             parsed_lines = self._parse_lines(session, warehouse_id, lines)
 
             opname = StockOpname(
+                **self.scope.stamp(),
                 code=code,
                 warehouse_id=warehouse_id,
                 opname_date=parsed_date,
@@ -139,6 +158,7 @@ class StockOpnameLogic(BaseLogic):
 
     def delete_opname(self, opname_id: UUID) -> None:
         def mutate(session: Session) -> None:
+            self._require("delete")
             opname = self._get_opname(session, opname_id)
             if opname.status == DocumentStatus.DONE:
                 raise ValueError(
@@ -165,6 +185,7 @@ class StockOpnameLogic(BaseLogic):
                     StockOpname.note.ilike(like),
                 )
             )
+        query = self.scope.apply(query, StockOpname)
         opnames = query.order_by(StockOpname.id.desc()).all()
         return [self._to_snapshot(opname) for opname in opnames]
 
@@ -184,8 +205,10 @@ class StockOpnameLogic(BaseLogic):
 
     def _get_opname(self, session: Session, opname_id: UUID) -> StockOpname:
         opname = session.get(StockOpname, opname_id)
-        if opname is None:
-            raise ValueError("Stock opname tidak ditemukan.")
+        if opname is None or not self.scope.matches(
+            opname.company_id, opname.branch_id
+        ):
+            raise ValueError("Stock opname tidak ditemukan pada cabang aktif.")
         return opname
 
     def _parse_lines(

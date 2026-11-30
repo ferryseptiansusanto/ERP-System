@@ -4,10 +4,12 @@ from uuid import UUID
 
 import logging
 from decimal import Decimal
+from typing import TYPE_CHECKING
 from typing import Callable, List, Optional
 
 from sqlalchemy.orm import Session
 
+from core.access_scope import AccessScope
 from core.base_logic import BaseLogic
 from core.database import get_db_session
 from model.models import Product, Warehouse
@@ -19,14 +21,28 @@ from modules.inventory.stock_card.stock_card_state import (
     WarehouseOption,
 )
 
+if TYPE_CHECKING:
+    from core.permissions import EffectivePermissions
+
 logger = logging.getLogger(__name__)
 
 
 class StockCardLogic(BaseLogic):
     """Business logic and data access for the Stock Card (Kartu Stok) module."""
 
-    def __init__(self, state: StockCardState, on_change: Callable[[], None]) -> None:
-        super().__init__(state, on_change)
+    module_id = "inventory_stock_card"
+
+    def __init__(
+        self,
+        state: StockCardState,
+        on_change: Callable[[], None],
+        scope: Optional[AccessScope] = None,
+        permissions: Optional["EffectivePermissions"] = None,
+    ) -> None:
+        super().__init__(state, on_change, permissions=permissions)
+        self.scope = (
+            scope if scope is not None else AccessScope.unresolved()
+        )
 
     # ------------------------------------------------------------------
     # Public API
@@ -74,8 +90,12 @@ class StockCardLogic(BaseLogic):
             with get_db_session() as session:
                 product_id = self.state.selected_product_id
                 warehouse_id = self.state.selected_warehouse_id
-                self.state.on_hand = get_on_hand(session, product_id, warehouse_id)
-                rows = get_stock_card_rows(session, product_id, warehouse_id)
+                self.state.on_hand = get_on_hand(
+                    session, product_id, warehouse_id, scope=self.scope
+                )
+                rows = get_stock_card_rows(
+                    session, product_id, warehouse_id, scope=self.scope
+                )
                 self.state.card_rows = [
                     StockCardRow(
                         move_type=row["move_type"],

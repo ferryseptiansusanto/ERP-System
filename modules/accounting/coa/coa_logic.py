@@ -3,16 +3,21 @@ from __future__ import annotations
 from uuid import UUID
 
 import logging
+from typing import TYPE_CHECKING
 from typing import Callable, List, Optional
 
 from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from core.access_scope import AccessScope
 from core.base_logic import BaseLogic
 from core.database import get_db_session
 from model.models import AccountType, ChartOfAccounts
 from modules.accounting.coa.coa_state import AccountSnapshot, CoaState
+
+if TYPE_CHECKING:
+    from core.permissions import EffectivePermissions
 
 logger = logging.getLogger(__name__)
 
@@ -20,8 +25,19 @@ logger = logging.getLogger(__name__)
 class CoaLogic(BaseLogic):
     """Business logic and data access for the Chart of Accounts module."""
 
-    def __init__(self, state: CoaState, on_change: Callable[[], None]) -> None:
-        super().__init__(state, on_change)
+    module_id = "accounting_coa"
+
+    def __init__(
+        self,
+        state: CoaState,
+        on_change: Callable[[], None],
+        scope: Optional[AccessScope] = None,
+        permissions: Optional["EffectivePermissions"] = None,
+    ) -> None:
+        super().__init__(state, on_change, permissions=permissions)
+        self.scope = (
+            scope if scope is not None else AccessScope.unresolved()
+        )
 
     # ------------------------------------------------------------------
     # Public API
@@ -57,18 +73,23 @@ class CoaLogic(BaseLogic):
         name = name.strip()
 
         def mutate(session: Session) -> None:
+            self._require("create")
+            self.scope.require_company("menambah akun")
             if not code or not name:
                 raise ValueError("Kode dan nama akun wajib diisi.")
             try:
                 parsed_type = AccountType(account_type)
             except ValueError:
                 raise ValueError("Tipe akun tidak valid.")
-            if session.query(ChartOfAccounts).filter(ChartOfAccounts.code == code).first():
+            if session.query(ChartOfAccounts).filter(
+                ChartOfAccounts.code == code
+            ).first():
                 raise ValueError(f"Kode akun '{code}' sudah digunakan.")
             if parent_id and session.get(ChartOfAccounts, parent_id) is None:
                 raise ValueError("Akun induk tidak ditemukan.")
             session.add(
                 ChartOfAccounts(
+                    **self.scope.stamp_company(),
                     code=code,
                     name=name,
                     account_type=parsed_type,
@@ -110,6 +131,7 @@ class CoaLogic(BaseLogic):
 
     def delete_account(self, account_id: UUID) -> None:
         def mutate(session: Session) -> None:
+            self._require("delete")
             account = self._get_account(session, account_id)
             if account.children:
                 raise ValueError("Akun masih memiliki anak dan tidak dapat dihapus.")
@@ -122,6 +144,7 @@ class CoaLogic(BaseLogic):
     # ------------------------------------------------------------------
     def _load_accounts(self, session: Session) -> List[AccountSnapshot]:
         query = session.query(ChartOfAccounts)
+        query = self.scope.apply_with_shared(query, ChartOfAccounts)
         search = self.state.search_query.strip()
         if search:
             like = f"%{search}%"
@@ -138,6 +161,9 @@ class CoaLogic(BaseLogic):
         account = session.get(ChartOfAccounts, account_id)
         if account is None:
             raise ValueError("Akun tidak ditemukan.")
+        if not self.scope.is_unrestricted and self.scope.company_id is not None:
+            if account.company_id not in (None, self.scope.company_id):
+                raise ValueError("Akun tidak ditemukan pada perusahaan aktif.")
         return account
 
     @staticmethod

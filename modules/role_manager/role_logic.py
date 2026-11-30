@@ -2,7 +2,7 @@ from __future__ import annotations
 from uuid import UUID
 
 import logging
-from typing import Callable, Dict, List, Optional
+from typing import TYPE_CHECKING, Callable, Dict, List, Optional
 
 from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
@@ -20,7 +20,7 @@ from core.seed import (
     seed_default_roles,
     seed_permissions,
 )
-from model.models import Permission, Role, RolePermission
+from model.models import Permission, Role, RolePermission, User
 from modules.role_manager.role_state import (
     ModulePermissionRow,
     PermissionActionItem,
@@ -28,14 +28,98 @@ from modules.role_manager.role_state import (
     RoleState,
 )
 
+if TYPE_CHECKING:
+    from core.permissions import EffectivePermissions
+
 logger = logging.getLogger(__name__)
+
+
+def _role_level(user: User) -> int:
+    """Hierarchy level of ``user``'s role without triggering a lazy load.
+
+    ``current_user`` may be detached from its session (login closes it), so
+    reading ``user.role`` directly can raise ``DetachedInstanceError``.
+    """
+    value = getattr(user, "role_hierarchy_level", None)
+    if value is not None:
+        return int(value)
+    role = user.__dict__.get("role")
+    if role is not None:
+        return int(role.hierarchy_level)
+    return 99
 
 
 class RoleLogic(BaseLogic):
     """Business logic and data access for Role & Permission management."""
 
-    def __init__(self, state: RoleState, on_change: Callable[[], None]) -> None:
-        super().__init__(state, on_change)
+    module_id = "role_manager"
+
+    def __init__(
+        self,
+        state: RoleState,
+        on_change: Callable[[], None],
+        current_user: Optional[User] = None,
+        permissions: Optional["EffectivePermissions"] = None,
+    ) -> None:
+        super().__init__(state, on_change, permissions=permissions)
+        self.current_user = current_user
+
+    # ------------------------------------------------------------------
+    # Acting-user hierarchy
+    # ------------------------------------------------------------------
+    @property
+    def acting_level(self) -> int:
+        """Hierarchy level of the acting user (0 = unrestricted).
+
+        Attribute-only: never touches the database. Use
+        :meth:`_acting_level` inside a transaction when accuracy matters.
+        """
+        user = self.current_user
+        if user is None:
+            return 0
+        if getattr(user, "is_superadmin", False) or getattr(
+            user, "is_superuser", False
+        ):
+            return 0
+        return _role_level(user)
+
+    def _acting_level(self, session: Session) -> int:
+        """Authoritative hierarchy level, read from the database."""
+        user = self.current_user
+        if user is None:
+            return 0
+        if getattr(user, "is_superadmin", False) or getattr(
+            user, "is_superuser", False
+        ):
+            return 0
+        user_id = getattr(user, "id", None)
+        if user_id is not None:
+            row = (
+                session.query(Role.hierarchy_level)
+                .join(User, User.role_id == Role.id)
+                .filter(User.id == user_id)
+                .first()
+            )
+            if row is not None:
+                return int(row[0])
+            role = session.query(User.role_id).filter(User.id == user_id).first()
+            if role is not None and role[0] is None:
+                return 99
+        return _role_level(user)
+
+    def _require_manageable(
+        self, hierarchy_level: int, session: Optional[Session] = None
+    ) -> None:
+        """Refuse changes to roles at or above the acting user's level."""
+        level = (
+            self._acting_level(session) if session is not None else self.acting_level
+        )
+        if level == 0:
+            return
+        if hierarchy_level <= level:
+            raise ValueError(
+                "Anda hanya dapat mengelola role di bawah level Anda."
+            )
 
     # ------------------------------------------------------------------
     # Public API
@@ -49,6 +133,7 @@ class RoleLogic(BaseLogic):
                 seed_default_roles(session)
                 seed_permissions(session)
                 seed_default_role_permissions(session)
+                self.state.acting_level = self._acting_level(session)
                 self.state.roles = self._load_roles(session)
                 self.state.catalog = self._load_catalog(session)
         except Exception:
@@ -81,6 +166,8 @@ class RoleLogic(BaseLogic):
         self._validate_hierarchy(hierarchy_level, scope_type)
 
         def mutate(session: Session) -> None:
+            self._require("create")
+            self._require_manageable(hierarchy_level, session)
             if session.query(Role).filter(Role.code == code).first():
                 raise ValueError(f"Kode role '{code}' sudah digunakan.")
             if session.query(Role).filter(Role.name == name).first():
@@ -115,7 +202,12 @@ class RoleLogic(BaseLogic):
         self._validate_hierarchy(hierarchy_level, scope_type)
 
         def mutate(session: Session) -> None:
+            self._require("update")
             role = self._get_role(session, role_id)
+            # Guard the *new* level and the *current* one, so a lower role
+            # cannot be promoted above the acting user's ceiling.
+            self._require_manageable(hierarchy_level, session)
+            self._require_manageable(role.hierarchy_level, session)
             if (
                 session.query(Role)
                 .filter(Role.name == name, Role.id != role_id)
@@ -132,7 +224,9 @@ class RoleLogic(BaseLogic):
 
     def delete_role(self, role_id: UUID) -> None:
         def mutate(session: Session) -> None:
+            self._require("delete")
             role = self._get_role(session, role_id)
+            self._require_manageable(role.hierarchy_level, session)
             if role.users or role.assignment_roles:
                 raise ValueError(
                     "Role masih digunakan oleh satu atau lebih user dan tidak dapat dihapus."
@@ -170,7 +264,9 @@ class RoleLogic(BaseLogic):
         desired = set(permission_ids)
 
         def mutate(session: Session) -> None:
+            self._require("update")
             role = self._get_role(session, role_id)
+            self._require_manageable(role.hierarchy_level, session)
             existing = {link.permission_id for link in role.permissions}
 
             if desired:

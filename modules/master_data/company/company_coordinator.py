@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import flet as ft
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
 from core.base_module import BaseModule
 from model.models import User
@@ -9,10 +9,16 @@ from modules.master_data.company.company_logic import CompanyLogic
 from modules.master_data.company.company_state import CompanyState
 from modules.master_data.company.company_view import CompanyView
 
+if TYPE_CHECKING:
+    from core.permissions import EffectivePermissions
+
 
 class CompanyCoordinator(BaseModule):
     def __init__(
-        self, page: ft.Page, current_user: Optional[User] = None
+        self,
+        page: ft.Page,
+        current_user: Optional[User] = None,
+        permissions: Optional["EffectivePermissions"] = None,
     ) -> None:
         self.page = page
         self.state = CompanyState()
@@ -21,6 +27,7 @@ class CompanyCoordinator(BaseModule):
             on_change=self._on_state_change,
             user_id=current_user.id if current_user else None,
             is_global_admin=self._is_global_admin(current_user),
+            permissions=permissions,
         )
         self.view = CompanyView(page=self.page, state=self.state, logic=self.logic)
 

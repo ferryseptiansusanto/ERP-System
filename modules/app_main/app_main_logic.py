@@ -7,6 +7,7 @@ from modules.app_main.app_main_state import (
     AppCategory,
     AppMainState,
     LocationOption,
+    ModuleSpec,
 )
 
 if TYPE_CHECKING:
@@ -30,6 +31,8 @@ class AppMainLogic:
             self.state.location_options = []
             self.state.active_location_key = None
             self.state.location_error_message = ""
+            # Never let a previous session's grants survive logout.
+            self.state.permissions = None
         if user is not None:
             self.state.active_category_index = 0
             self.state.active_module_index = 0
@@ -72,9 +75,12 @@ class AppMainLogic:
     def open_module(self, category_id: str, module_id: str) -> bool:
         """Select a module by id, used by dashboard shortcuts.
 
-        Returns ``True`` when the module exists and is now visible.
+        Returns ``True`` when the module exists, is permitted, and is now
+        visible.
         """
         if not self.state.is_authenticated:
+            return False
+        if not self.state.can_view_module(module_id):
             return False
 
         for category_index, category in enumerate(self.state.categories):
@@ -120,8 +126,17 @@ class AppMainLogic:
         self.state.ready = True
         self._notify_change()
 
+    def notify_change(self) -> None:
+        """Re-render the shell after external state changes (e.g. permissions)."""
+        self._notify_change()
+
     def set_module_index(self, index: int) -> None:
         if not self.state.is_authenticated:
+            return
+        category = self._get_active_category()
+        if category is None or not (0 <= index < len(category.modules)):
+            return
+        if not self.state.can_view_module(category.modules[index].id):
             return
         if (
             self.state.active_module_index != index
@@ -130,6 +145,21 @@ class AppMainLogic:
             self.state.active_module_index = index
             self.state.show_dashboard = False
             self._notify_change()
+
+    def can_open_active_module(self) -> bool:
+        """True when the currently selected module may still be displayed."""
+        module = self.get_active_module()
+        if module is None:
+            return False
+        return self.state.can_view_module(module.id)
+
+    def visible_modules(self, category: "AppCategory") -> List["ModuleSpec"]:
+        """Return the modules of ``category`` the user may open."""
+        return [
+            module
+            for module in category.modules
+            if self.state.can_view_module(module.id)
+        ]
 
     def get_active_module(self):
         """Return the ModuleSpec of the active module in the active category."""
@@ -140,7 +170,10 @@ class AppMainLogic:
             return None
         index = self.state.active_module_index
         if 0 <= index < len(category.modules):
-            return category.modules[index]
+            module = category.modules[index]
+            if not self.state.can_view_module(module.id):
+                return None
+            return module
         return None
 
     def _get_active_category(self) -> Optional[AppCategory]:

@@ -89,6 +89,7 @@ class StockOpnameView(ft.Container):
                             content=ft.Text("Buat Opname"),
                             icon=ft.Icons.ADD,
                             bgcolor=AppColors.PRIMARY,
+                            disabled=not self.logic.can("create"),
                             color=AppColors.TEXT_ON_DARK,
                             on_click=lambda _: self._open_create_dialog(),
                         ),
@@ -179,6 +180,7 @@ class StockOpnameView(ft.Container):
             buttons.append(
                 ft.IconButton(
                     icon=ft.Icons.DELETE,
+                    disabled=not self.logic.can("delete"),
                     tooltip="Hapus",
                     icon_color=AppColors.DANGER,
                     icon_size=18,

@@ -7,6 +7,7 @@ from typing import Dict, List, Optional, Tuple
 
 from sqlalchemy.orm import Session, joinedload
 
+from core.access_scope import AccessScope
 from model.models import DocumentStatus, StockMove, StockMoveLine, StockMoveType
 
 
@@ -29,18 +30,21 @@ def get_on_hand(
     session: Session,
     product_id: UUID,
     warehouse_id: Optional[UUID] = None,
+    scope: Optional[AccessScope] = None,
 ) -> Decimal:
     """Compute the on-hand quantity of a product (optionally per warehouse)."""
     total = Decimal("0")
-    rows = (
+    query = (
         session.query(StockMove, StockMoveLine.quantity)
         .join(StockMoveLine, StockMoveLine.stock_move_id == StockMove.id)
         .filter(
             StockMoveLine.product_id == product_id,
             StockMove.status == DocumentStatus.DONE,
         )
-        .all()
     )
+    if scope is not None:
+        query = scope.apply(query, StockMove)
+    rows = query.all()
     for move, quantity in rows:
         for wh_id, sign in _warehouse_effects(move):
             if warehouse_id is None or wh_id == warehouse_id:
@@ -48,16 +52,19 @@ def get_on_hand(
     return total
 
 
-def get_stock_totals(session: Session) -> Dict[UUID, Decimal]:
+def get_stock_totals(
+    session: Session, scope: Optional[AccessScope] = None
+) -> Dict[UUID, Decimal]:
     """Return the on-hand quantity of every product across all warehouses."""
     totals: Dict[UUID, Decimal] = {}
-    rows = (
+    query = (
         session.query(StockMove, StockMoveLine.product_id, StockMoveLine.quantity)
         .join(StockMoveLine, StockMoveLine.stock_move_id == StockMove.id)
         .filter(StockMove.status == DocumentStatus.DONE)
-        .all()
     )
-    for move, product_id, quantity in rows:
+    if scope is not None:
+        query = scope.apply(query, StockMove)
+    for move, product_id, quantity in query.all():
         for _warehouse_id, sign in _warehouse_effects(move):
             totals[product_id] = totals.get(product_id, Decimal("0")) + sign * quantity
     return totals
@@ -67,9 +74,10 @@ def get_stock_card_rows(
     session: Session,
     product_id: UUID,
     warehouse_id: Optional[UUID] = None,
+    scope: Optional[AccessScope] = None,
 ) -> List[dict]:
     """Return movement history with a running balance for a product."""
-    rows = (
+    query = (
         session.query(StockMove, StockMoveLine.quantity)
         .join(StockMoveLine, StockMoveLine.stock_move_id == StockMove.id)
         .options(
@@ -81,8 +89,10 @@ def get_stock_card_rows(
             StockMove.status == DocumentStatus.DONE,
         )
         .order_by(StockMove.created_at, StockMove.id)
-        .all()
     )
+    if scope is not None:
+        query = scope.apply(query, StockMove)
+    rows = query.all()
 
     balance = Decimal("0")
     result: List[dict] = []

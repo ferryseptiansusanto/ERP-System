@@ -143,6 +143,7 @@ class RoleView(ft.Container):
                                 icon=ft.Icons.ADD,
                                 bgcolor=AppColors.PRIMARY,
                                 color=AppColors.TEXT_ON_DARK,
+                                disabled=not self.logic.can("create"),
                                 on_click=lambda _: self._open_create_role_dialog(),
                             ),
                         ],
@@ -343,6 +344,11 @@ class RoleView(ft.Container):
         )
 
     def _role_actions(self, role: RoleItem) -> ft.Row:
+        # Only roles strictly below the acting level are editable.
+        level = self.state.acting_level
+        manageable = level == 0 or role.hierarchy_level > level
+        can_update = manageable and self.logic.can("update")
+        can_delete = manageable and self.logic.can("delete")
         return ft.Row(
             spacing=0,
             controls=[
@@ -350,12 +356,14 @@ class RoleView(ft.Container):
                     icon=ft.Icons.LOCK,
                     tooltip="Kelola Permission",
                     icon_size=18,
+                    disabled=not can_update,
                     on_click=lambda _, r=role: self._open_manage_permissions_dialog(r),
                 ),
                 ft.IconButton(
                     icon=ft.Icons.EDIT,
                     tooltip="Ubah",
                     icon_size=18,
+                    disabled=not can_update,
                     on_click=lambda _, r=role: self._open_edit_role_dialog(r),
                 ),
                 ft.IconButton(
@@ -363,6 +371,7 @@ class RoleView(ft.Container):
                     tooltip="Hapus",
                     icon_color=AppColors.DANGER,
                     icon_size=18,
+                    disabled=not can_delete,
                     on_click=lambda _, r=role: self._confirm_delete_role(r),
                 ),
             ],

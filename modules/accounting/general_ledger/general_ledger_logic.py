@@ -5,13 +5,14 @@ from uuid import UUID
 import logging
 from datetime import date
 from decimal import Decimal
+from typing import TYPE_CHECKING
 from typing import Callable, List, Optional
 
 from sqlalchemy.orm import Session
 
+from core.access_scope import AccessScope
 from core.base_logic import BaseLogic
 from core.database import get_db_session
-from model.models import ChartOfAccounts
 from modules.accounting.accounting_options import AccountOption
 from modules.accounting.accounting_service import (
     get_account_balance,
@@ -24,14 +25,28 @@ from modules.accounting.general_ledger.general_ledger_state import (
     LedgerRow,
 )
 
+if TYPE_CHECKING:
+    from core.permissions import EffectivePermissions
+
 logger = logging.getLogger(__name__)
 
 
 class GeneralLedgerLogic(BaseLogic):
     """Business logic and data access for the General Ledger module."""
 
-    def __init__(self, state: GeneralLedgerState, on_change: Callable[[], None]) -> None:
-        super().__init__(state, on_change)
+    module_id = "accounting_general_ledger"
+
+    def __init__(
+        self,
+        state: GeneralLedgerState,
+        on_change: Callable[[], None],
+        scope: Optional[AccessScope] = None,
+        permissions: Optional["EffectivePermissions"] = None,
+    ) -> None:
+        super().__init__(state, on_change, permissions=permissions)
+        self.scope = (
+            scope if scope is not None else AccessScope.unresolved()
+        )
 
     # ------------------------------------------------------------------
     # Public API
@@ -78,8 +93,12 @@ class GeneralLedgerLogic(BaseLogic):
         try:
             with get_db_session() as session:
                 account_id = self.state.selected_account_id
-                self.state.balance = get_account_balance(session, account_id, as_of)
-                rows = get_ledger_rows(session, account_id, as_of)
+                self.state.balance = get_account_balance(
+                    session, account_id, as_of, scope=self.scope
+                )
+                rows = get_ledger_rows(
+                    session, account_id, as_of, scope=self.scope
+                )
                 self.state.ledger_rows = [
                     LedgerRow(
                         entry_code=row["entry_code"],
@@ -103,7 +122,7 @@ class GeneralLedgerLogic(BaseLogic):
                 name=account.name,
                 account_type=account.account_type.value,
             )
-            for account in load_accounts(session)
+            for account in load_accounts(session, scope=self.scope)
         ]
 
     @staticmethod

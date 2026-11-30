@@ -4,10 +4,12 @@ from __future__ import annotations
 import logging
 from datetime import date
 from decimal import Decimal
+from typing import TYPE_CHECKING
 from typing import Callable, List, Optional
 
 from sqlalchemy.orm import Session
 
+from core.access_scope import AccessScope
 from core.base_logic import BaseLogic
 from core.database import get_db_session
 from model.models import AccountType, ChartOfAccounts
@@ -17,14 +19,28 @@ from modules.accounting.financial_report.financial_report_state import (
     FinancialReportState,
 )
 
+if TYPE_CHECKING:
+    from core.permissions import EffectivePermissions
+
 logger = logging.getLogger(__name__)
 
 
 class FinancialReportLogic(BaseLogic):
     """Business logic and data access for the Financial Report module."""
 
-    def __init__(self, state: FinancialReportState, on_change: Callable[[], None]) -> None:
-        super().__init__(state, on_change)
+    module_id = "accounting_financial_report"
+
+    def __init__(
+        self,
+        state: FinancialReportState,
+        on_change: Callable[[], None],
+        scope: Optional[AccessScope] = None,
+        permissions: Optional["EffectivePermissions"] = None,
+    ) -> None:
+        super().__init__(state, on_change, permissions=permissions)
+        self.scope = (
+            scope if scope is not None else AccessScope.unresolved()
+        )
 
     # ------------------------------------------------------------------
     # Public API
@@ -53,9 +69,11 @@ class FinancialReportLogic(BaseLogic):
     # Report builders
     # ------------------------------------------------------------------
     def _build_report(self, session: Session, as_of: Optional[date]) -> None:
+        accounts_query = session.query(ChartOfAccounts).filter(
+            ChartOfAccounts.is_active.is_(True)
+        )
         accounts = (
-            session.query(ChartOfAccounts)
-            .filter(ChartOfAccounts.is_active.is_(True))
+            self.scope.apply_with_shared(accounts_query, ChartOfAccounts)
             .order_by(ChartOfAccounts.code)
             .all()
         )
@@ -67,7 +85,7 @@ class FinancialReportLogic(BaseLogic):
         expense_rows: List[AccountBalanceRow] = []
 
         for account in accounts:
-            balance = get_account_balance(session, account.id, as_of)
+            balance = get_account_balance(session, account.id, as_of, scope=self.scope)
             row = AccountBalanceRow(
                 code=account.code,
                 name=account.name,

@@ -151,14 +151,38 @@ class AppMainView(ft.Column):
             authenticated = self.logic.state.is_authenticated
             module_visible = authenticated and not self.logic.state.show_dashboard
             for index, module in enumerate(category.modules):
+                if not self.logic.state.can_view_module(module.id):
+                    continue
                 is_active = (
                     module_visible and self.logic.state.active_module_index == index
                 )
                 tiles.append(self._build_module_tile(module, index, is_active))
+            if not tiles:
+                tiles.append(self._build_no_access_hint())
 
         return ft.Column(
             spacing=2,
             controls=[header, *tiles],
+        )
+
+    def _build_no_access_hint(self) -> ft.Control:
+        """Empty state shown when the category holds no permitted module."""
+        if not self.logic.state.permissions_resolved():
+            message = (
+                "Izin pengguna belum tersedia."
+                if self.logic.state.is_authenticated
+                else "Silakan login terlebih dahulu."
+            )
+        else:
+            message = "Anda tidak memiliki akses ke modul pada kategori ini."
+        return ft.Container(
+            padding=ft.Padding.symmetric(horizontal=8, vertical=10),
+            content=ft.Text(
+                message,
+                size=11,
+                color=AppColors.TEXT_MUTED,
+                italic=True,
+            ),
         )
 
     def _build_module_tile(
@@ -190,8 +214,35 @@ class AppMainView(ft.Column):
             ),
         )
 
-    def _build_loading_state(self) -> ft.Control:
+    def _build_no_access_state(self) -> ft.Control:
+        """Content shown when the selected module is no longer permitted."""
         return ft.Container(
+            alignment=ft.Alignment.CENTER,
+            content=ft.Column(
+                tight=True,
+                horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+                spacing=10,
+                controls=[
+                    ft.Icon(
+                        ft.Icons.LOCK_OUTLINE,
+                        size=40,
+                        color=AppColors.TEXT_MUTED,
+                    ),
+                    ft.Text(
+                        "Anda tidak memiliki akses ke modul ini.",
+                        size=14,
+                        color=AppColors.TEXT_SECONDARY,
+                    ),
+                    ft.Text(
+                        "Pilih modul lain atau hubungi administrator.",
+                        size=12,
+                        color=AppColors.TEXT_MUTED,
+                    ),
+                ],
+            ),
+        )
+
+    def _build_loading_state(self) -> ft.Control:        return ft.Container(
             alignment=ft.Alignment.CENTER,
             content=ft.Column(
                 tight=True,
@@ -277,6 +328,8 @@ class AppMainView(ft.Column):
                 self.dynamic_content_container.content = self.view_provider(
                     active_module
                 )
+            elif self.logic.state.permissions_resolved():
+                self.dynamic_content_container.content = self._build_no_access_state()
             else:
                 self.dynamic_content_container.content = self.dashboard_provider()
 

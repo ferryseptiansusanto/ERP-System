@@ -21,7 +21,13 @@ from sqlalchemy import (
     Uuid,
     func,
 )
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+from sqlalchemy.orm import (
+    DeclarativeBase,
+    Mapped,
+    declared_attr,
+    mapped_column,
+    relationship,
+)
 
 
 # ==============================================================================
@@ -305,11 +311,34 @@ class Branch(AuditMixin, Base):
 
 
 class BranchScopedMixin:
-    """Branch ownership for operational records during the staged rollout."""
+    """Company/branch ownership for operational records.
 
-    branch_id: Mapped[Optional[UUID]] = mapped_column(
-        ForeignKey("branches.id", ondelete="RESTRICT"), nullable=True, index=True
+    Every operational document carries both ids so query scoping never needs a
+    join and so a branch id can never point at another company. The composite
+    foreign key ``(branch_id, company_id) -> branches(id, company_id)``
+    enforces that pairing while still allowing NULL for legacy rows.
+    """
+
+    company_id: Mapped[Optional[UUID]] = mapped_column(
+        ForeignKey("companies.id", ondelete="RESTRICT"),
+        nullable=True,
+        index=True,
     )
+    branch_id: Mapped[Optional[UUID]] = mapped_column(
+        Uuid(as_uuid=True), nullable=True, index=True
+    )
+
+    @declared_attr.directive
+    def __table_args__(cls) -> tuple:
+        # A fresh constraint object per subclass; sharing one instance raises
+        # "This ForeignKey already has a parent".
+        return (
+            ForeignKeyConstraint(
+                ["branch_id", "company_id"],
+                ["branches.id", "branches.company_id"],
+                name="fk_branch_scoped_branch_company",
+            ),
+        )
 
 
 class UserCompanyAccess(Base):

@@ -4,12 +4,14 @@ from uuid import UUID
 
 import logging
 from decimal import Decimal
+from typing import TYPE_CHECKING
 from typing import Callable, List, Tuple, Optional
 
 from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
+from core.access_scope import AccessScope
 from core.base_logic import BaseLogic
 from core.database import get_db_session
 from model.models import (
@@ -22,14 +24,28 @@ from modules.accounting.accounting_options import AccountOption
 from modules.accounting.accounting_service import parse_date, parse_decimal
 from modules.accounting.journal.journal_state import JournalSnapshot, JournalState
 
+if TYPE_CHECKING:
+    from core.permissions import EffectivePermissions
+
 logger = logging.getLogger(__name__)
 
 
 class JournalLogic(BaseLogic):
     """Business logic and data access for the Journal Entry module."""
 
-    def __init__(self, state: JournalState, on_change: Callable[[], None]) -> None:
-        super().__init__(state, on_change)
+    module_id = "accounting_journal"
+
+    def __init__(
+        self,
+        state: JournalState,
+        on_change: Callable[[], None],
+        scope: Optional[AccessScope] = None,
+        permissions: Optional["EffectivePermissions"] = None,
+    ) -> None:
+        super().__init__(state, on_change, permissions=permissions)
+        self.scope = (
+            scope if scope is not None else AccessScope.unresolved()
+        )
 
     # ------------------------------------------------------------------
     # Public API
@@ -65,6 +81,8 @@ class JournalLogic(BaseLogic):
         note = note.strip()
 
         def mutate(session: Session) -> None:
+            self._require("create")
+            self.scope.require_branch("menyimpan data")
             if not code:
                 raise ValueError("Nomor jurnal wajib diisi.")
             if session.query(JournalEntry).filter(JournalEntry.code == code).first():
@@ -79,6 +97,7 @@ class JournalLogic(BaseLogic):
                 raise ValueError("Total debit dan kredit harus seimbang.")
 
             entry = JournalEntry(
+                **self.scope.stamp(),
                 code=code,
                 entry_date=parsed_date,
                 note=note or None,
@@ -96,6 +115,7 @@ class JournalLogic(BaseLogic):
 
     def delete_entry(self, entry_id: UUID) -> None:
         def mutate(session: Session) -> None:
+            self._require("delete")
             entry = self._get_entry(session, entry_id)
             session.delete(entry)
 
@@ -117,6 +137,7 @@ class JournalLogic(BaseLogic):
                     JournalEntry.note.ilike(like),
                 )
             )
+        query = self.scope.apply(query, JournalEntry)
         entries = query.order_by(JournalEntry.id.desc()).all()
         return [self._to_snapshot(entry) for entry in entries]
 
@@ -136,8 +157,10 @@ class JournalLogic(BaseLogic):
 
     def _get_entry(self, session: Session, entry_id: UUID) -> JournalEntry:
         entry = session.get(JournalEntry, entry_id)
-        if entry is None:
-            raise ValueError("Jurnal tidak ditemukan.")
+        if entry is None or not self.scope.matches(
+            entry.company_id, entry.branch_id
+        ):
+            raise ValueError("Jurnal tidak ditemukan pada cabang aktif.")
         return entry
 
     def _parse_lines(

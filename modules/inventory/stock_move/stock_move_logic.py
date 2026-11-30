@@ -4,12 +4,14 @@ from uuid import UUID
 
 import logging
 from decimal import Decimal, InvalidOperation
+from typing import TYPE_CHECKING
 from typing import Callable, List, Optional, Tuple
 
 from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
+from core.access_scope import AccessScope
 from core.base_logic import BaseLogic
 from core.database import get_db_session
 from model.models import (
@@ -28,14 +30,28 @@ from modules.inventory.stock_move.stock_move_state import (
     WarehouseOption,
 )
 
+if TYPE_CHECKING:
+    from core.permissions import EffectivePermissions
+
 logger = logging.getLogger(__name__)
 
 
 class StockMoveLogic(BaseLogic):
     """Business logic and data access for the Stock Move module."""
 
-    def __init__(self, state: StockMoveState, on_change: Callable[[], None]) -> None:
-        super().__init__(state, on_change)
+    module_id = "inventory_stock_move"
+
+    def __init__(
+        self,
+        state: StockMoveState,
+        on_change: Callable[[], None],
+        scope: Optional[AccessScope] = None,
+        permissions: Optional["EffectivePermissions"] = None,
+    ) -> None:
+        super().__init__(state, on_change, permissions=permissions)
+        self.scope = (
+            scope if scope is not None else AccessScope.unresolved()
+        )
 
     # ------------------------------------------------------------------
     # Public API
@@ -81,6 +97,8 @@ class StockMoveLogic(BaseLogic):
             raise ValueError("Tipe mutasi stok tidak valid.")
 
         def mutate(session: Session) -> None:
+            self._require("create")
+            self.scope.require_branch("menyimpan data")
             if not code:
                 raise ValueError("Nomor dokumen wajib diisi.")
             if not warehouse_id:
@@ -105,7 +123,9 @@ class StockMoveLogic(BaseLogic):
             # Validate sufficient stock for OUT and TRANSFER (source side).
             if parsed_type in (StockMoveType.OUT, StockMoveType.TRANSFER):
                 for product_id, quantity in parsed_lines:
-                    on_hand = get_on_hand(session, product_id, warehouse_id)
+                    on_hand = get_on_hand(
+                        session, product_id, warehouse_id, scope=self.scope
+                    )
                     if quantity > on_hand:
                         raise ValueError(
                             f"Stok tidak mencukupi untuk salah satu produk "
@@ -113,6 +133,7 @@ class StockMoveLogic(BaseLogic):
                         )
 
             move = StockMove(
+                **self.scope.stamp(),
                 code=code,
                 move_type=parsed_type,
                 warehouse_id=warehouse_id,
@@ -131,6 +152,7 @@ class StockMoveLogic(BaseLogic):
 
     def delete_move(self, move_id: UUID) -> None:
         def mutate(session: Session) -> None:
+            self._require("delete")
             move = self._get_move(session, move_id)
             session.delete(move)
 
@@ -154,6 +176,7 @@ class StockMoveLogic(BaseLogic):
                     StockMove.reference.ilike(like),
                 )
             )
+        query = self.scope.apply(query, StockMove)
         moves = query.order_by(StockMove.id.desc()).all()
         return [self._to_snapshot(move) for move in moves]
 
@@ -173,8 +196,10 @@ class StockMoveLogic(BaseLogic):
 
     def _get_move(self, session: Session, move_id: UUID) -> StockMove:
         move = session.get(StockMove, move_id)
-        if move is None:
-            raise ValueError("Mutasi stok tidak ditemukan.")
+        if move is None or not self.scope.matches(
+            move.company_id, move.branch_id
+        ):
+            raise ValueError("Mutasi stok tidak ditemukan pada cabang aktif.")
         return move
 
     def _parse_lines(

@@ -8,6 +8,7 @@ from typing import List, Optional
 
 from sqlalchemy.orm import Session, joinedload
 
+from core.access_scope import AccessScope
 from model.models import (
     AccountType,
     ChartOfAccounts,
@@ -43,6 +44,7 @@ def get_account_balance(
     session: Session,
     account_id: UUID,
     as_of: Optional[date] = None,
+    scope: Optional[AccessScope] = None,
 ) -> Decimal:
     """Compute the debit/credit balance of an account from posted journal lines.
 
@@ -57,6 +59,8 @@ def get_account_balance(
             JournalEntry.status == DocumentStatus.DONE,
         )
     )
+    if scope is not None:
+        query = scope.apply(query, JournalEntry)
     if as_of:
         query = query.filter(JournalEntry.entry_date <= as_of)
 
@@ -72,15 +76,21 @@ def get_account_balance(
     return total_credit - total_debit
 
 
-def load_accounts(session: Session) -> List[ChartOfAccounts]:
-    """Return all accounts ordered by code."""
-    return session.query(ChartOfAccounts).order_by(ChartOfAccounts.code).all()
+def load_accounts(
+    session: Session, scope: Optional[AccessScope] = None
+) -> List[ChartOfAccounts]:
+    """Return accounts ordered by code, optionally scoped to a company."""
+    query = session.query(ChartOfAccounts)
+    if scope is not None:
+        query = scope.apply_with_shared(query, ChartOfAccounts)
+    return query.order_by(ChartOfAccounts.code).all()
 
 
 def get_ledger_rows(
     session: Session,
     account_id: UUID,
     as_of: Optional[date] = None,
+    scope: Optional[AccessScope] = None,
 ) -> List[dict]:
     """Return journal lines for an account with a running balance."""
     query = (
@@ -96,6 +106,8 @@ def get_ledger_rows(
         )
         .order_by(JournalEntry.entry_date, JournalEntry.id)
     )
+    if scope is not None:
+        query = scope.apply(query, JournalEntry)
     if as_of:
         query = query.filter(JournalEntry.entry_date <= as_of)
 

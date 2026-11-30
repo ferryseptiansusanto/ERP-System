@@ -4,12 +4,14 @@ from uuid import UUID
 
 import logging
 from decimal import Decimal
+from typing import TYPE_CHECKING
 from typing import Callable, List, Tuple, Optional
 
 from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
+from core.access_scope import AccessScope
 from core.base_logic import BaseLogic
 from core.database import get_db_session
 from model.models import (
@@ -37,14 +39,28 @@ from modules.sales.sales_service import (
     parse_decimal,
 )
 
+if TYPE_CHECKING:
+    from core.permissions import EffectivePermissions
+
 logger = logging.getLogger(__name__)
 
 
 class SalesOrderLogic(BaseLogic):
     """Business logic and data access for the Sales Order module."""
 
-    def __init__(self, state: SalesOrderState, on_change: Callable[[], None]) -> None:
-        super().__init__(state, on_change)
+    module_id = "sales_sales_order"
+
+    def __init__(
+        self,
+        state: SalesOrderState,
+        on_change: Callable[[], None],
+        scope: Optional[AccessScope] = None,
+        permissions: Optional["EffectivePermissions"] = None,
+    ) -> None:
+        super().__init__(state, on_change, permissions=permissions)
+        self.scope = (
+            scope if scope is not None else AccessScope.unresolved()
+        )
 
     # ------------------------------------------------------------------
     # Public API
@@ -84,6 +100,8 @@ class SalesOrderLogic(BaseLogic):
         note = note.strip()
 
         def mutate(session: Session) -> None:
+            self._require("create")
+            self.scope.require_branch("menyimpan data")
             if not code:
                 raise ValueError("Nomor dokumen wajib diisi.")
             if not customer_id:
@@ -101,6 +119,7 @@ class SalesOrderLogic(BaseLogic):
             parsed_lines = self._parse_lines(session, lines)
 
             order = SalesOrder(
+                **self.scope.stamp(),
                 code=code,
                 order_date=parsed_date,
                 customer_id=customer_id,
@@ -122,6 +141,7 @@ class SalesOrderLogic(BaseLogic):
 
     def delete_order(self, order_id: UUID) -> None:
         def mutate(session: Session) -> None:
+            self._require("delete")
             order = self._get_order(session, order_id)
             session.delete(order)
 
@@ -145,6 +165,7 @@ class SalesOrderLogic(BaseLogic):
                     SalesOrder.note.ilike(like),
                 )
             )
+        query = self.scope.apply(query, SalesOrder)
         orders = query.order_by(SalesOrder.id.desc()).all()
         return [self._to_snapshot(order) for order in orders]
 
@@ -168,8 +189,10 @@ class SalesOrderLogic(BaseLogic):
 
     def _get_order(self, session: Session, order_id: UUID) -> SalesOrder:
         order = session.get(SalesOrder, order_id)
-        if order is None:
-            raise ValueError("Sales order tidak ditemukan.")
+        if order is None or not self.scope.matches(
+            order.company_id, order.branch_id
+        ):
+            raise ValueError("Sales order tidak ditemukan pada cabang aktif.")
         return order
 
     def _parse_lines(

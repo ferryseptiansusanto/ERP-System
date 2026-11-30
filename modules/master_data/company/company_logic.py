@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Callable, List, Optional, TypedDict
+from typing import TYPE_CHECKING, Callable, List, Optional, TypedDict
 from uuid import UUID
 
 from sqlalchemy import or_
@@ -24,6 +24,9 @@ from modules.master_data.company.company_state import (
     CompanyState,
 )
 
+if TYPE_CHECKING:
+    from core.permissions import EffectivePermissions
+
 logger = logging.getLogger(__name__)
 
 
@@ -40,14 +43,17 @@ class CompanyValues(TypedDict):
 class CompanyLogic(BaseLogic):
     """Business logic and data access for company records."""
 
+    module_id = "master_data_company"
+
     def __init__(
         self,
         state: CompanyState,
         on_change: Callable[[], None],
         user_id: Optional[UUID],
         is_global_admin: bool,
+        permissions: Optional["EffectivePermissions"] = None,
     ) -> None:
-        super().__init__(state, on_change)
+        super().__init__(state, on_change, permissions=permissions)
         self.user_id = user_id
         self.is_global_admin = is_global_admin
 
@@ -70,10 +76,17 @@ class CompanyLogic(BaseLogic):
                     self.state.selected_company_id = self._default_company_id(
                         session, company_ids
                     )
-                self.state.can_create_company = self.is_global_admin
-                self.state.can_delete_company = self.is_global_admin
+                # Both the assignment scope and the permission set must allow
+                # the action, so a location right alone cannot grant writes.
+                self.state.can_create_company = self.is_global_admin and self.can(
+                    "create"
+                )
+                self.state.can_delete_company = self.is_global_admin and self.can(
+                    "delete"
+                )
                 self.state.can_manage_selected_company = (
                     self.state.selected_company_id is not None
+                    and self.can("update")
                     and self._has_company_access(
                         session, self.state.selected_company_id
                     )
@@ -122,6 +135,7 @@ class CompanyLogic(BaseLogic):
         )
 
         def mutate(session: Session) -> None:
+            self._require("create")
             self._require_global_admin()
             self._validate_required(
                 values["code"], values["name"], values["currency_code"]
@@ -153,6 +167,7 @@ class CompanyLogic(BaseLogic):
         )
 
         def mutate(session: Session) -> None:
+            self._require("update")
             company = self._get_accessible_company(session, company_id)
             self._require_company_management(session, company.id)
             self._validate_required(
@@ -172,6 +187,7 @@ class CompanyLogic(BaseLogic):
 
     def delete_company(self, company_id: UUID) -> None:
         def mutate(session: Session) -> None:
+            self._require("delete")
             self._require_global_admin()
             session.delete(self._get_accessible_company(session, company_id))
 
@@ -188,6 +204,7 @@ class CompanyLogic(BaseLogic):
         company_id = self.state.selected_company_id
 
         def mutate(session: Session) -> None:
+            self._require("create")
             if company_id is None:
                 raise ValueError("Pilih perusahaan terlebih dahulu.")
             self._require_company_management(session, company_id)
@@ -224,6 +241,7 @@ class CompanyLogic(BaseLogic):
         name = (name or "").strip()
 
         def mutate(session: Session) -> None:
+            self._require("update")
             branch = self._get_branch(session, branch_id)
             self._require_company_management(session, branch.company_id)
             if not code or not name:
@@ -249,6 +267,7 @@ class CompanyLogic(BaseLogic):
 
     def delete_branch(self, branch_id: UUID) -> None:
         def mutate(session: Session) -> None:
+            self._require("delete")
             branch = self._get_branch(session, branch_id)
             self._require_company_management(session, branch.company_id)
             session.delete(branch)
@@ -303,8 +322,11 @@ class CompanyLogic(BaseLogic):
             self._to_snapshot(
                 company,
                 can_manage=(
-                    self.is_global_admin
-                    or self._has_company_access(session, company.id)
+                    self.can("update")
+                    and (
+                        self.is_global_admin
+                        or self._has_company_access(session, company.id)
+                    )
                 ),
             )
             for company in query.order_by(Company.name).all()
@@ -348,8 +370,11 @@ class CompanyLogic(BaseLogic):
                 name=branch.name,
                 is_active=branch.is_active,
                 can_manage=(
-                    self.is_global_admin
-                    or self._has_company_access(session, branch.company_id)
+                    self.can("update")
+                    and (
+                        self.is_global_admin
+                        or self._has_company_access(session, branch.company_id)
+                    )
                 ),
             )
             for branch in query.order_by(Branch.name).all()

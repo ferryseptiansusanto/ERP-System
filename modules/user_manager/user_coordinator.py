@@ -9,13 +9,16 @@ from modules.user_manager.user_logic import UserLogic
 from modules.user_manager.user_state import UserState
 from modules.user_manager.user_view import UserView
 
+
 if TYPE_CHECKING:
+    from core.permissions import EffectivePermissions
     from model.models import User
 
 
 class UserCoordinator(BaseModule):
     def __init__(
-        self, page: ft.Page, current_user: Optional["User"] = None
+        self, page: ft.Page, current_user: Optional["User"] = None,
+        permissions: Optional["EffectivePermissions"] = None,
     ) -> None:
         self.page = page
         self.state = UserState()
@@ -23,6 +26,7 @@ class UserCoordinator(BaseModule):
             state=self.state,
             on_change=self._on_state_change,
             current_user=current_user,
+            permissions=permissions,
         )
         self.view = UserView(page=self.page, state=self.state, logic=self.logic)
 

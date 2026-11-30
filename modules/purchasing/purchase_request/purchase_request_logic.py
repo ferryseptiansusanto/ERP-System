@@ -4,12 +4,14 @@ from uuid import UUID
 
 import logging
 from decimal import Decimal
+from typing import TYPE_CHECKING
 from typing import Callable, List, Tuple, Optional
 
 from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
+from core.access_scope import AccessScope
 from core.base_logic import BaseLogic
 from core.database import get_db_session
 from model.models import (
@@ -31,14 +33,28 @@ from modules.purchasing.purchase_request.purchase_request_state import (
     PurchaseRequestState,
 )
 
+if TYPE_CHECKING:
+    from core.permissions import EffectivePermissions
+
 logger = logging.getLogger(__name__)
 
 
 class PurchaseRequestLogic(BaseLogic):
     """Business logic and data access for the Purchase Request module."""
 
-    def __init__(self, state: PurchaseRequestState, on_change: Callable[[], None]) -> None:
-        super().__init__(state, on_change)
+    module_id = "purchasing_purchase_request"
+
+    def __init__(
+        self,
+        state: PurchaseRequestState,
+        on_change: Callable[[], None],
+        scope: Optional[AccessScope] = None,
+        permissions: Optional["EffectivePermissions"] = None,
+    ) -> None:
+        super().__init__(state, on_change, permissions=permissions)
+        self.scope = (
+            scope if scope is not None else AccessScope.unresolved()
+        )
 
     # ------------------------------------------------------------------
     # Public API
@@ -76,6 +92,8 @@ class PurchaseRequestLogic(BaseLogic):
         note = note.strip()
 
         def mutate(session: Session) -> None:
+            self._require("create")
+            self.scope.require_branch("menyimpan data")
             if not code:
                 raise ValueError("Nomor dokumen wajib diisi.")
             if not warehouse_id:
@@ -93,6 +111,7 @@ class PurchaseRequestLogic(BaseLogic):
             parsed_lines = self._parse_lines(session, lines)
 
             request = PurchaseRequest(
+                **self.scope.stamp(),
                 code=code,
                 request_date=parsed_date,
                 warehouse_id=warehouse_id,
@@ -109,6 +128,7 @@ class PurchaseRequestLogic(BaseLogic):
 
     def delete_request(self, request_id: UUID) -> None:
         def mutate(session: Session) -> None:
+            self._require("delete")
             request = self._get_request(session, request_id)
             session.delete(request)
 
@@ -131,6 +151,7 @@ class PurchaseRequestLogic(BaseLogic):
                     PurchaseRequest.note.ilike(like),
                 )
             )
+        query = self.scope.apply(query, PurchaseRequest)
         requests = query.order_by(PurchaseRequest.id.desc()).all()
         return [self._to_snapshot(request) for request in requests]
 
@@ -148,8 +169,10 @@ class PurchaseRequestLogic(BaseLogic):
 
     def _get_request(self, session: Session, request_id: UUID) -> PurchaseRequest:
         request = session.get(PurchaseRequest, request_id)
-        if request is None:
-            raise ValueError("Purchase request tidak ditemukan.")
+        if request is None or not self.scope.matches(
+            request.company_id, request.branch_id
+        ):
+            raise ValueError("Purchase request tidak ditemukan pada cabang aktif.")
         return request
 
     def _parse_lines(

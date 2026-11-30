@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import TYPE_CHECKING, Optional
+
 import flet as ft
 
 from core.base_module import BaseModule
@@ -7,12 +9,26 @@ from modules.role_manager.role_logic import RoleLogic
 from modules.role_manager.role_state import RoleState
 from modules.role_manager.role_view import RoleView
 
+if TYPE_CHECKING:
+    from core.permissions import EffectivePermissions
+    from model.models import User
+
 
 class RoleCoordinator(BaseModule):
-    def __init__(self, page: ft.Page) -> None:
+    def __init__(
+        self,
+        page: ft.Page,
+        current_user: Optional["User"] = None,
+        permissions: Optional["EffectivePermissions"] = None,
+    ) -> None:
         self.page = page
         self.state = RoleState()
-        self.logic = RoleLogic(state=self.state, on_change=self._on_state_change)
+        self.logic = RoleLogic(
+            state=self.state,
+            on_change=self._on_state_change,
+            current_user=current_user,
+            permissions=permissions,
+        )
         self.view = RoleView(page=self.page, state=self.state, logic=self.logic)
 
     @property

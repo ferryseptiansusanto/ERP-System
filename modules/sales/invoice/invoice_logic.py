@@ -5,12 +5,14 @@ from uuid import UUID
 import logging
 from datetime import date
 from decimal import Decimal
+from typing import TYPE_CHECKING
 from typing import Callable, List, Optional, Tuple
 
 from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
+from core.access_scope import AccessScope
 from core.base_logic import BaseLogic
 from core.database import get_db_session
 from model.models import (
@@ -29,14 +31,28 @@ from modules.sales.sales_service import (
     parse_decimal,
 )
 
+if TYPE_CHECKING:
+    from core.permissions import EffectivePermissions
+
 logger = logging.getLogger(__name__)
 
 
 class InvoiceLogic(BaseLogic):
     """Business logic and data access for the Customer Invoice module."""
 
-    def __init__(self, state: InvoiceState, on_change: Callable[[], None]) -> None:
-        super().__init__(state, on_change)
+    module_id = "sales_invoice"
+
+    def __init__(
+        self,
+        state: InvoiceState,
+        on_change: Callable[[], None],
+        scope: Optional[AccessScope] = None,
+        permissions: Optional["EffectivePermissions"] = None,
+    ) -> None:
+        super().__init__(state, on_change, permissions=permissions)
+        # Explicit None check: a deny-all scope is falsy-ish by design and must
+        # not be replaced by the unrestricted default.
+        self.scope = scope if scope is not None else AccessScope.unresolved()
 
     # ------------------------------------------------------------------
     # Public API
@@ -75,13 +91,17 @@ class InvoiceLogic(BaseLogic):
         note = note.strip()
 
         def mutate(session: Session) -> None:
+            self._require("create")
             if not code:
                 raise ValueError("Nomor dokumen wajib diisi.")
             if not customer_id:
                 raise ValueError("Customer wajib dipilih.")
+            self.scope.require_branch("membuat invoice")
             if session.get(Partner, customer_id) is None:
                 raise ValueError("Customer tidak ditemukan.")
-            if session.query(CustomerInvoice).filter(CustomerInvoice.code == code).first():
+            if session.query(CustomerInvoice).filter(
+                CustomerInvoice.code == code
+            ).first():
                 raise ValueError(f"Nomor dokumen '{code}' sudah digunakan.")
 
             parsed_date = parse_date(invoice_date)
@@ -95,6 +115,7 @@ class InvoiceLogic(BaseLogic):
                 customer_id=customer_id,
                 note=note or None,
                 status=DocumentStatus.DRAFT,
+                **self.scope.stamp(),
             )
             for product_id, description, quantity, unit_price in parsed_lines:
                 invoice.lines.append(
@@ -111,6 +132,7 @@ class InvoiceLogic(BaseLogic):
 
     def delete_invoice(self, invoice_id: UUID) -> None:
         def mutate(session: Session) -> None:
+            self._require("delete")
             invoice = self._get_invoice(session, invoice_id)
             session.delete(invoice)
 
@@ -124,6 +146,7 @@ class InvoiceLogic(BaseLogic):
             joinedload(CustomerInvoice.customer),
             joinedload(CustomerInvoice.lines).joinedload(CustomerInvoiceLine.product),
         )
+        query = self.scope.apply(query, CustomerInvoice)
         search = self.state.search_query.strip()
         if search:
             like = f"%{search}%"
@@ -150,8 +173,10 @@ class InvoiceLogic(BaseLogic):
 
     def _get_invoice(self, session: Session, invoice_id: UUID) -> CustomerInvoice:
         invoice = session.get(CustomerInvoice, invoice_id)
-        if invoice is None:
-            raise ValueError("Invoice tidak ditemukan.")
+        if invoice is None or not self.scope.matches(
+            invoice.company_id, invoice.branch_id
+        ):
+            raise ValueError("Invoice tidak ditemukan pada cabang aktif.")
         return invoice
 
     def _parse_lines(

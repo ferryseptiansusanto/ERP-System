@@ -1,7 +1,11 @@
 # ---- file: modules/accounting/financial_report/financial_report_coordinator.py ----
 from __future__ import annotations
 
+from typing import TYPE_CHECKING, Optional
+
 import flet as ft
+
+from core.access_scope import AccessScope
 
 from core.base_module import BaseModule
 from modules.accounting.financial_report.financial_report_logic import (
@@ -11,16 +15,28 @@ from modules.accounting.financial_report.financial_report_state import (
     FinancialReportState,
 )
 from modules.accounting.financial_report.financial_report_view import (
+
     FinancialReportView,
 )
 
+if TYPE_CHECKING:
+    from core.permissions import EffectivePermissions
+
 
 class FinancialReportCoordinator(BaseModule):
-    def __init__(self, page: ft.Page) -> None:
+    def __init__(
+        self,
+        page: ft.Page,
+        scope: Optional[AccessScope] = None,
+        permissions: Optional["EffectivePermissions"] = None,
+    ) -> None:
         self.page = page
         self.state = FinancialReportState()
         self.logic = FinancialReportLogic(
-            state=self.state, on_change=self._on_state_change
+            state=self.state,
+            on_change=self._on_state_change,
+            scope=scope,
+            permissions=permissions,
         )
         self.view = FinancialReportView(
             page=self.page, state=self.state, logic=self.logic

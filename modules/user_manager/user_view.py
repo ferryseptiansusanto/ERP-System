@@ -107,6 +107,7 @@ class UserView(ft.Container):
                             icon=ft.Icons.PERSON_ADD,
                             bgcolor=AppColors.PRIMARY,
                             color=AppColors.TEXT_ON_DARK,
+                            disabled=not self.logic.can("create"),
                             on_click=lambda _: self._open_create_dialog(),
                         ),
                     ],

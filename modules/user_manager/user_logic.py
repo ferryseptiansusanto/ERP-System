@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Callable, List, Optional, Sequence, Set
+from typing import TYPE_CHECKING, Callable, List, Optional, Sequence, Set
 from uuid import UUID
 
 from sqlalchemy import or_
@@ -40,19 +40,25 @@ from modules.user_manager.user_state import (
     UserState,
 )
 
+if TYPE_CHECKING:
+    from core.permissions import EffectivePermissions
+
 logger = logging.getLogger(__name__)
 
 
 class UserLogic(BaseLogic):
     """Business logic and data access for the User Management module."""
 
+    module_id = "user_manager"
+
     def __init__(
         self,
         state: UserState,
         on_change: Callable[[], None],
         current_user: Optional[User] = None,
+        permissions: Optional["EffectivePermissions"] = None,
     ) -> None:
-        super().__init__(state, on_change)
+        super().__init__(state, on_change, permissions=permissions)
         self.current_user = current_user
 
     # ------------------------------------------------------------------
@@ -60,14 +66,74 @@ class UserLogic(BaseLogic):
     # ------------------------------------------------------------------
     @property
     def acting_level(self) -> int:
-        """Return the acting user's hierarchy level (0 means unrestricted)."""
+        """Return the acting user's hierarchy level (0 means unrestricted).
+
+        Uses only already-loaded attributes: ``current_user`` may be detached
+        from its session, where touching ``user.role`` would raise
+        ``DetachedInstanceError``.
+        """
         user = self.current_user
-        if user is None or user.is_superadmin or user.is_superuser:
+        if user is None:
             return 0
-        role = user.role
+        if getattr(user, "is_superadmin", False) or getattr(
+            user, "is_superuser", False
+        ):
+            return 0
+        level = getattr(user, "role_hierarchy_level", None)
+        if level is not None:
+            return int(level)
+        role = user.__dict__.get("role")
         if role is None:
             return 99
-        return role.hierarchy_level
+        return int(role.hierarchy_level)
+
+    def _acting_level(self, session: Session) -> int:
+        """Authoritative hierarchy level of the acting user, from the database."""
+        user = self.current_user
+        if user is None:
+            return 0
+        if getattr(user, "is_superadmin", False) or getattr(
+            user, "is_superuser", False
+        ):
+            return 0
+        user_id = getattr(user, "id", None)
+        if user_id is not None:
+            row = (
+                session.query(Role.hierarchy_level)
+                .join(User, User.role_id == Role.id)
+                .filter(User.id == user_id)
+                .first()
+            )
+            if row is not None:
+                return int(row[0])
+        return self.acting_level
+
+    def _require_assignable_roles(
+        self, session: Session, role_ids: List[UUID]
+    ) -> None:
+        """Refuse roles at or above the acting user's hierarchy level.
+
+        The editor UI already hides those roles, but the logic must enforce it
+        too: otherwise a crafted request could grant an admin-level role.
+        """
+        level = self._acting_level(session)
+        if level == 0 or not role_ids:
+            return
+        rows = (
+            session.query(Role.id, Role.hierarchy_level)
+            .filter(Role.id.in_(role_ids))
+            .all()
+        )
+        found = {row[0] for row in rows}
+        missing = set(role_ids) - found
+        if missing:
+            raise ValueError("Role pada penugasan tidak ditemukan.")
+        for role_level in (row[1] for row in rows):
+            if role_level <= level:
+                raise ValueError(
+                    "Anda tidak dapat memberikan role setara atau lebih tinggi "
+                    "dari level Anda."
+                )
 
     def _scoped_company_ids(self, session: Session) -> Optional[Set[UUID]]:
         """Return the companies the acting admin may manage (None = all)."""
@@ -300,6 +366,7 @@ class UserLogic(BaseLogic):
             )
 
         def mutate(session: Session) -> None:
+            self._require("create")
             if session.query(User).filter(User.username == username).first():
                 raise ValueError(f"Username '{username}' sudah digunakan.")
             if session.query(User).filter(User.email == email).first():
@@ -337,6 +404,7 @@ class UserLogic(BaseLogic):
             raise ValueError("Nama lengkap dan email wajib diisi.")
 
         def mutate(session: Session) -> None:
+            self._require("update")
             user = self._get_user(session, user_id)
             if (
                 session.query(User)
@@ -359,6 +427,7 @@ class UserLogic(BaseLogic):
 
     def delete_user(self, user_id: UUID) -> None:
         def mutate(session: Session) -> None:
+            self._require("delete")
             user = self._get_user(session, user_id)
             session.delete(user)
 
@@ -449,6 +518,8 @@ class UserLogic(BaseLogic):
                 )
             if len(set(assignment_data.role_ids)) != len(assignment_data.role_ids):
                 raise ValueError("Role duplikat pada satu penugasan.")
+            # A lower-level admin must not grant a role at or above their own.
+            self._require_assignable_roles(session, list(assignment_data.role_ids))
 
             branch_ids = list(assignment_data.branch_ids)
             if assignment_data.is_all_branches:
