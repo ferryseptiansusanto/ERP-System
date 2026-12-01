@@ -1,4 +1,9 @@
-# Aturan & Standar Pengembangan Python & Custom ORM
+# Aturan & Standar Pengembangan Python, SQLAlchemy & Flet
+
+> Aturan rinci ada di `.cline/rules/` (`00-stack`, `10-architecture`,
+> `20-database`, `30-flet-ui`, `40-code-style`) dan workflow di
+> `.cline/workflows/`. Dokumen ini adalah ringkasan yang harus konsisten
+> dengannya.
 
 ## 1. Bahasa & Standar Penulisan Kode
 - **Bahasa Komentar & Dokumentasi:** Gunakan **Bahasa Inggris** untuk seluruh komentar di dalam kode (`#`), *docstrings* (`""" ... """`), dan pesan *log*. (Gunakan Bahasa Indonesia hanya saat memberikan penjelasan di panel chat).
@@ -7,56 +12,53 @@
 
 ## 2. Arsitektur, Lingkungan, & Struktur Modul
 - **Package & Runner (`uv`):** Selalu gunakan **`uv`** (`uv run`, `uv add`, `uvx`) untuk menjalankan skrip, tes, dan mengelola dependensi proyek. Jangan sarankan `pip install` atau aktivasi `venv` secara manual.
-- **Prinsip Modul Terpisah (Modular):** Jangan menulis semua kode dalam satu file besar. Pisahkan logika berdasarkan tanggung jawabnya (Contoh: koneksi database di `database_manager.py`, konfigurasi di `database_config.py`, migrasi di `migrate.py`).
+- **Prinsip Modul Terpisah (Modular):** Jangan menulis semua kode dalam satu file besar. Pisahkan logika berdasarkan tanggung jawabnya: engine & session di `core/database.py`, model per domain di `model/` (`base`, `auth`, `access`, `company`, `master_data`, `inventory`, `purchasing`, `sales`, `accounting`), migrasi di `alembic/versions/`, dan logika fitur di `modules/<fitur>/` (pola `_state`, `_logic`, `_view`, `_coordinator`).
 - **Gunakan Modul yang Sudah Ada:** Sebelum membuat fungsi atau kelas baru, **selalu periksa modul lain yang sudah ada di repository**. Lakukan *import* fungsi yang sudah tersedia alih-alih menduplikasi atau menulis ulang kode yang serupa.
 - **Pencegahan Circular Import:** Hindari impor melingkar antar modul. Pastikan alur impor bersifat satu arah (dari modul spesifik/pendukung ke modul utama/eksekusi).
 
 ## 3. Penanganan Error & Keamanan (Error Handling)
-- **Blok Try-Except Spesifik:** Hindari penggunaan *bare except* (`except:`). Selalu tangkap *exception* spesifik (misalnya menangkap `MassAssignmentError` atau *exception* database spesifik).
+- **Blok Try-Except Spesifik:** Hindari penggunaan *bare except* (`except:`). Selalu tangkap *exception* spesifik: `ValueError` untuk kegagalan validasi yang menghadap pengguna, `IntegrityError` untuk pelanggaran constraint, dan `OperationalError` untuk gangguan koneksi.
 - **Pencatatan Error (Logging):** Gunakan modul `logging` standar Python untuk mencatat setiap *error* atau aktivitas penting, alih-alih hanya menggunakan `print()`.
 
 ---
 
-## 4. Wajib Menggunakan Custom ORM (Eloquent-Style)
-Untuk seluruh interaksi database (CRUD, query, migrasi, relasi), **dilarang keras** menggunakan kueri SQL mentah (`cursor.execute()`) secara langsung di file aplikasi utama. Selalu gunakan **Custom ORM** bawaan project ini dengan ketentuan teknis berikut:
+## 4. Wajib Menggunakan SQLAlchemy 2.x (Bukan Custom ORM)
 
-### A. Multi-Database & Dynamic Switching
-- Dukung perpindahan koneksi database secara *on-the-fly* menggunakan metode `.from_connection()` pada model jika diperlukan (Contoh: `User.from_connection("pg_connection").all()`).
-- ORM mendukung multi-driver untuk SQLite, PostgreSQL, dan MySQL.
+Seluruh interaksi database memakai **SQLAlchemy 2.0 declarative** (`Mapped[...]` + `mapped_column()`, gaya `select()`), dengan `Session` **sinkron** dan driver **`psycopg` (PostgreSQL)**. Model berada di paket `model/`, dipecah satu file per domain. Tidak ada custom ORM Eloquent-style di repo ini (`libs/` kosong), sehingga `Model.create()`, `DB.transaction()`, `fillable`, `has_many()`, atau `.with_relations()` **tidak boleh** dipakai maupun ditambahkan.
 
-### B. Operasi CRUD & Mass Assignment
-- Gunakan operasi instan seperti `Model.create(**kwargs)`, `Model.find(id)`, `user.save()`, `user.update()`, dan `user.delete()`.
-- Patuhi atribut `fillable = [...]` pada model untuk perlindungan *Mass Assignment*.
-- Manfaatkan *dirty tracking* (`get_dirty()`) secara otomatis agar *query* `UPDATE` hanya mengeksekusi kolom yang benar-benar berubah.
+### A. Engine & Session
+- Satu-satunya engine ada di `core/database.py` (`create_engine` sinkron + driver `psycopg`). Jangan membuat engine atau session factory baru.
+- Gunakan context manager `get_db_session()`; dilarang memanggil `session.commit()`, `session.rollback()`, atau `session.close()` manual.
+- Dilarang memakai `create_async_engine` / `AsyncSession`; seluruh layer persistensi bersifat sinkron.
 
-### C. Manajemen Transaksi (`DB.transaction`)
-- Untuk operasi beruntun yang krusial, **wajib** menggunakan *Context Manager* transaksi:
-  ```python
-  with DB.transaction():
-      # Operasi database di sini
-      # Otomatis commit jika sukses, atau rollback jika terjadi Exception
-  ```
+### B. Model & Operasi CRUD
+- Model mewarisi `AuditMixin, Base`; dokumen operasional menambahkan `BranchScopedMixin`.
+- Gunakan `Mapped[...]` + `mapped_column(...)`. Nilai uang/stok memakai `Numeric(18, 4)` + `Decimal`; `float` dilarang.
+- Tambah: `session.add(Model(...))`. Baca: `session.get(Model, pk)` atau `session.query(Model)`. Ubah: set atribut objek hasil fetch. Hapus: `session.delete(obj)`.
+- Setiap perubahan skema wajib diikuti revisi Alembic baru.
 
-### D. Fluent Query Builder & Method Chaining
-- Gunakan *method chaining* bergaya *snake_case* atau *camelCase* untuk menyusun kueri:
-  - **Filtering:** `.select()`, `.where()`, `.or_where()`, `.where_in()`, `.where_null()`
-  - **Sorting & Limiting:** `.order_by()`, `.limit()` / `.take()`, `.offset()` / `.skip()`
-  - **Pagination:** Gunakan `.paginate(per_page=15, page=1)` untuk mengembalikan struktur kamus metadata lengkap (`data`, `current_page`, `last_page`, `total`, dll.).
+### C. Transaksi
+- Satu aksi bisnis = satu blok `with get_db_session() as session:`. Context manager meng-commit hanya jika ada perubahan dan rollback saat exception.
+- Operasi lintas tabel yang harus atomik diselesaikan dalam blok yang sama.
+- Jangan menyimpan `session` di `self` atau membukanya melewati callback UI.
+
+### D. Query Builder SQLAlchemy
+- Susun kueri dengan `session.query(Model).filter(...)`, `or_()`, `in_()`, `is_(None)`, `ilike()`, `order_by()`, `.limit()`, `.offset()`.
+- Agregasi memakai `func.sum` / `func.count`, bukan menjumlahkan seluruh baris di Python.
+- Dilarang SQL mentah: `text()` dengan f-string, cursor API, atau `engine.execute()`.
 
 ### E. Relasi & Eager Loading (Anti N+1)
-- Definisikan dan gunakan relasi secara tepat:
-  - **One-to-Many & Inverse:** `has_many` dan `belongs_to`.
-  - **Many-to-Many (Pivot):** `belongs_to_many` lengkap dengan metode `.attach()`, `.detach()`, dan `.sync()`.
-  - **Polymorphic:** `morph_many` dan `morph_to`.
-- **Cegah N+1 Query:** Wajib menggunakan *Eager Loading* (`.with_relations("posts.comments")` atau alias `.with_("posts")`) saat memuat data berelasi dalam jumlah banyak.
+- Relasi dideklarasikan dengan `relationship(..., back_populates=...)` dan target string (`Mapped["Other"]`) di file domain yang sesuai.
+- Wajib *eager loading* untuk relasi yang dirender: `.options(joinedload(Model.rel))`.
+- Query lintas modul memakai fungsi di `<domain>_service.py` yang menerima `session: Session` (mis. `inventory_service.get_on_hand`), bukan duplikasi kueri.
 
-### F. Siklus Hidup, Timestamps, & Soft Deletes
-- Manfaatkan fitur otomatis *Timestamps* (`created_at`, `updated_at`).
-- Untuk tabel yang mendukung *Soft Deletes*, gunakan modifier penjelajah seperti `.with_trashed()`, `.only_trashed()`, `.restore()`, atau `.force_delete()` dengan benar.
+### F. Scoping, Timestamps, & Status
+- Query operasional wajib difilter `scope.apply(query, Model)`; insert baru wajib menyalin `**scope.stamp()`.
+- Timestamp (`created_at`, `updated_at`) dan `is_active` sudah disediakan `AuditMixin`; jangan mendefinisikan ulang.
+- Perubahan status dokumen memakai enum `DocumentStatus` dari `model/base.py`.
 
-### G. Transformasi & Observers
-- Terapkan *Accessors* & *Mutators* (`get_<attr>_attribute` / `set_<attr>_attribute`) untuk manipulasi atribut.
-- Gunakan *Query Scopes* (`scope_<nama>()`) untuk *shortcut filter* kueri yang sering berulang.
-- Pisahkan logika *lifecycle hooks* (`before_create`, `after_delete`, dll.) ke dalam kelas *Observer* terpisah.
-
-- **Proteksi Submodule ORM:** Dilarang memodifikasi file apapun di dalam folder submodule `libs/custom_orm/` (sesuaikan nama foldernya). Anggap folder tersebut sebagai library *read-only*; perubahan inti ORM hanya dilakukan di repository utamanya.
+### G. Lapisan Logika & Permission
+- Query hanya boleh berada di `*_logic.py` atau `<domain>_service.py`, tidak pernah di `*_view.py` / `*_state.py`.
+- Transaksi tulis dibungkus `_mutate()`: `ValueError` untuk pesan pengguna, `IntegrityError` untuk pelanggaran constraint, `logger.exception` untuk sisanya.
+- Set `module_id` pada logic dan gunakan `self.can()` / `self._require()`; daftarkan modul di `core/module_catalog.py`.
+- Proyek ini **tidak** memakai layer Repository. Ikuti pola `*_logic.py` + `<domain>_service.py` yang sudah ada.

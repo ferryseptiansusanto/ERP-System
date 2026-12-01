@@ -1,7 +1,7 @@
 """Add hierarchical roles and scoped user assignments.
 
 Revision ID: a6c21e90bd34
-Revises: b8ad897aea84
+Revises: b2d5a71f9c38
 """
 from typing import Sequence, Union
 
@@ -11,7 +11,7 @@ from sqlalchemy.dialects import postgresql
 
 
 revision: str = "a6c21e90bd34"
-down_revision: Union[str, Sequence[str], None] = "b8ad897aea84"
+down_revision: Union[str, Sequence[str], None] = "b2d5a71f9c38"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

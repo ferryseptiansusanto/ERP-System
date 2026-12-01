@@ -60,6 +60,8 @@ class EffectivePermissions:
     company_id: Optional[UUID] = None
     branch_id: Optional[UUID] = None
     is_superadmin: bool = False
+    #: Level-1 GLOBAL role: administers every company without membership.
+    is_holding_admin: bool = False
     granted: FrozenSet[str] = frozenset()
     denied: FrozenSet[str] = frozenset()
     role_codes: FrozenSet[str] = frozenset()
@@ -175,18 +177,24 @@ def resolve_permissions(
         )
 
     if company_id is not None and not _is_company_member(session, user.id, company_id):
-        logger.info(
-            "User %s is not a member of company %s; permissions denied",
-            user.id,
-            company_id,
-        )
-        return empty
+        # A holding-level admin (level 1, GLOBAL scope) administers every
+        # company, so membership does not apply to them.
+        if not _is_holding_admin(session, user):
+            logger.info(
+                "User %s is not a member of company %s; permissions denied",
+                user.id,
+                company_id,
+            )
+            return empty
 
-    role_ids = _role_ids(session, user, company_id)
+    # Holding admins operate across companies, so their assignment roles are
+    # not narrowed to the active company.
+    is_holding = _is_holding_admin(session, user)
+    role_ids = _role_ids(session, user, None if is_holding else company_id)
     role_codes = _role_permission_codes(session, role_ids)
     allow_codes, deny_codes = _override_codes(session, user.id)
 
-    return combine_permissions(
+    result = combine_permissions(
         role_codes,
         allow_codes,
         deny_codes,
@@ -195,6 +203,19 @@ def resolve_permissions(
         company_id=company_id,
         branch_id=branch_id,
     )
+    if is_holding:
+        # Keep every other field; only flag the holding scope.
+        result = EffectivePermissions(
+            user_id=result.user_id,
+            company_id=result.company_id,
+            branch_id=result.branch_id,
+            is_superadmin=result.is_superadmin,
+            is_holding_admin=True,
+            granted=result.granted,
+            denied=result.denied,
+            role_codes=result.role_codes,
+        )
+    return result
 
 
 def _role_ids(
@@ -253,6 +274,22 @@ def _override_codes(session: Session, user_id: UUID) -> tuple[Set[str], Set[str]
         elif effect is PermissionEffect.ALLOW or effect == PermissionEffect.ALLOW:
             allow.add(code)
     return allow, deny
+
+
+def _is_holding_admin(session: Session, user: User) -> bool:
+    """True for level-1 GLOBAL roles: holding admins span every company."""
+    if user.is_superadmin or user.is_superuser:
+        return True
+    if user.role_id is None:
+        return False
+    row = (
+        session.query(Role.hierarchy_level, Role.scope_type)
+        .filter(Role.id == user.role_id, Role.is_active.is_(True))
+        .first()
+    )
+    if row is None:
+        return False
+    return row[0] == 1 and row[1] == "GLOBAL"
 
 
 def _is_company_member(session: Session, user_id: UUID, company_id: UUID) -> bool:

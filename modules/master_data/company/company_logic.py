@@ -55,7 +55,14 @@ class CompanyLogic(BaseLogic):
     ) -> None:
         super().__init__(state, on_change, permissions=permissions)
         self.user_id = user_id
-        self.is_global_admin = is_global_admin
+        # Prefer the resolver's verdict (session-accurate); fall back to
+        # inspecting the user object for direct/test construction.
+        if permissions is not None:
+            self.is_global_admin = bool(
+                permissions.is_superadmin or permissions.is_holding_admin
+            )
+        else:
+            self.is_global_admin = is_global_admin
 
     def refresh(self) -> None:
         """Load only the companies and branches available to the signed-in user."""

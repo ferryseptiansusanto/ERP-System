@@ -33,17 +33,19 @@ class CompanyCoordinator(BaseModule):
 
     @staticmethod
     def _is_global_admin(user: Optional[User]) -> bool:
-        """Holding-level admins manage every company, not only their own."""
+        """Holding-level admins manage every company, not only their own.
+
+        Reads only already-loaded attributes: the logged-in user is detached
+        from its login session, so touching ``user.role`` can raise.
+        """
         if user is None:
             return False
         if user.is_superadmin or user.is_superuser:
             return True
-        role = user.role
-        return (
-            role is not None
-            and role.hierarchy_level == 1
-            and role.scope_type == "GLOBAL"
-        )
+        role = user.__dict__.get("role")
+        if role is None:
+            return False
+        return role.hierarchy_level == 1 and role.scope_type == "GLOBAL"
 
     @property
     def module_id(self) -> str:

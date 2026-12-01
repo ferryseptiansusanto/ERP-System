@@ -12,6 +12,7 @@ from core.database import get_db_session, warm_up_database
 from core.module_catalog import MODULE_BY_ID
 from core.permissions import resolve_permissions
 from model.models import (
+    Role,
     Branch,
     Company,
     User,
@@ -97,6 +98,9 @@ class AppMainCoordinator:
         # depends on the user's role.
         self._dashboard_coordinator: DashboardCoordinator | None = None
         self._dashboard_view: ft.Control | None = None
+        # Fingerprint of the company/branch structure last used to build the
+        # location switcher, so newly created branches show up without relogin.
+        self._location_signature: tuple[int, int] | None = None
 
         # 2. Bangun navigasi per kategori (metadata saja, tanpa instansiasi)
         self.categories: List[AppCategory] = self._build_categories()
@@ -152,6 +156,46 @@ class AppMainCoordinator:
             )
         self.logic.set_location_options(options, default_key)
         self.logic.set_current_user(user)
+        self._location_signature = self._structure_signature()
+        self._refresh_permissions()
+
+    def _structure_signature(self) -> tuple[int, int]:
+        """Cheap fingerprint of the company/branch structure."""
+        try:
+            with get_db_session() as session:
+                return (
+                    session.query(Company).count(),
+                    session.query(Branch).count(),
+                )
+        except SQLAlchemyError:
+            return (-1, -1)
+
+    def _sync_location_options_if_changed(self) -> None:
+        """Reload the switcher when companies or branches were added/removed.
+
+        Options are normally computed once at login. Without this the first
+        company a user creates would only appear after signing out and back
+        in.
+        """
+        if self.state.current_user is None:
+            return
+        signature = self._structure_signature()
+        if signature == self._location_signature:
+            return
+        self._location_signature = signature
+        try:
+            options, default_key = self._load_location_options(
+                self.state.current_user
+            )
+        except SQLAlchemyError:
+            logging.getLogger(__name__).exception(
+                "Failed to refresh company and branch assignments"
+            )
+            return
+        # Keep the user's current choice when it is still valid.
+        self.logic.set_location_options(
+            options, self.state.active_location_key or default_key
+        )
         self._refresh_permissions()
 
     def _handle_location_change(self, key: str) -> None:
@@ -206,6 +250,15 @@ class AppMainCoordinator:
         default_key: str | None = None
         is_superadmin = user.is_superadmin or user.is_superuser
         with get_db_session() as session:
+            # ``current_user`` is detached from its login session, so the role
+            # must be read through this session instead of ``user.role``.
+            base_role = (
+                session.query(Role)
+                .filter(Role.id == user.role_id)
+                .first()
+                if user.role_id is not None
+                else None
+            )
             companies = (
                 session.query(Company)
                 .filter(Company.is_active.is_(True))
@@ -252,7 +305,7 @@ class AppMainCoordinator:
                             UserCompanyAccess.company_id
                         ).filter(UserCompanyAccess.user_id == user.id)
                     ]
-                    if user.role is None or user.role.hierarchy_level <= 2
+                    if base_role is None or base_role.hierarchy_level <= 2
                     else []
                 )
                 legacy_branch_ids = [
@@ -285,9 +338,9 @@ class AppMainCoordinator:
                 for link in assignment.roles
                 if link.role is not None
             ]
-            if user.role is not None:
-                role_levels.append(user.role.hierarchy_level)
-                role_scope_types.append(user.role.scope_type)
+            if base_role is not None:
+                role_levels.append(base_role.hierarchy_level)
+                role_scope_types.append(base_role.scope_type)
             role_level = min(role_levels, default=4)
             is_holding_admin = is_superadmin or (
                 role_level == 1
@@ -332,9 +385,9 @@ class AppMainCoordinator:
                     if matching_assignment is not None
                     else []
                 )
-                if user.role is not None:
-                    company_role_levels.append(user.role.hierarchy_level)
-                    company_role_scopes.append(user.role.scope_type)
+                if base_role is not None:
+                    company_role_levels.append(base_role.hierarchy_level)
+                    company_role_scopes.append(base_role.scope_type)
                 company_role_level = min(company_role_levels, default=4)
                 company_holding_admin = is_holding_admin or (
                     company_role_level == 1 and "GLOBAL" in company_role_scopes
@@ -430,10 +483,20 @@ class AppMainCoordinator:
                     elif default_key is None and branches:
                         default_key = f"branch:{branches[0].id}"
 
-        if default_key is None and len(options) > 1:
-            default_key = options[0].key
-        elif default_key is None and options:
-            default_key = options[0].key
+        # Fallback order: a concrete branch is the safest default because
+        # consolidated views cannot create documents. Only fall back to a
+        # company-wide or group-wide view when no branch is available.
+        if default_key is None:
+            branch_options = [o for o in options if o.branch_id is not None]
+            company_options = [
+                o for o in options if o.branch_id is None and o.company_id is not None
+            ]
+            if branch_options:
+                default_key = branch_options[0].key
+            elif company_options:
+                default_key = company_options[0].key
+            elif options:
+                default_key = options[0].key
         return options, default_key
 
     # ------------------------------------------------------------------
@@ -723,16 +786,30 @@ class AppMainCoordinator:
         icon: ft.Icons,
         coordinator_cls,
     ) -> ModuleSpec:
-        """Create a lazy module spec whose coordinator is built on first open."""
+        """Create a lazy module spec whose coordinator is built on first open.
+
+        Only the keyword arguments the coordinator actually declares are
+        passed. Master-data and plugin modules have no concept of a location
+        scope, and passing it blindly made those menus crash on open.
+        """
+        try:
+            accepted = set(coordinator_cls.__init__.__code__.co_varnames)
+        except AttributeError:  # pragma: no cover - exotic callables
+            accepted = {"scope", "permissions"}
+
+        def factory():
+            kwargs = {"page": self.page}
+            if "scope" in accepted:
+                kwargs["scope"] = self._current_scope()
+            if "permissions" in accepted:
+                kwargs["permissions"] = self.state.permissions
+            return coordinator_cls(**kwargs)
+
         return ModuleSpec(
             id=module_id,
             title=title,
             icon=icon,
-            factory=lambda: coordinator_cls(
-                page=self.page,
-                scope=self._current_scope(),
-                permissions=self.state.permissions,
-            ),
+            factory=factory,
         )
 
     # ------------------------------------------------------------------
@@ -753,6 +830,8 @@ class AppMainCoordinator:
                 "Blocked access to module without permission: %s", spec.id
             )
             return self.view._build_no_access_state()
+
+        self._sync_location_options_if_changed()
 
         cached = self._module_views.get(spec.id)
 

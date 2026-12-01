@@ -165,7 +165,7 @@ flet run --web main.py
 ## 📜 Aturan Pengembangan (Coding Standards)
 
 1. **Presisi Keuangan & Stok:** Selalu gunakan tipe data `Numeric(18, 4)` di SQLAlchemy dan `Decimal` di Python untuk seluruh perhitungan harga, pajak, jurnal akuntansi, dan kuantitas stok. **Dilarang menggunakan `float`.**
-2. **Transaksi Atomik:** Setiap proses bisnis lintas tabel wajib dibungkus dalam satu blok transaksi SQLAlchemy (`with session.begin():`) untuk menjamin integritas data (*rollback* otomatis jika terjadi kegagalan).
+2. **Transaksi Atomik:** Setiap proses bisnis lintas tabel wajib dibungkus dalam satu blok `with get_db_session() as session:` dari `core/database.py` — context manager meng-commit hanya bila ada perubahan dan *rollback* otomatis jika terjadi kegagalan. Jangan memanggil `session.commit()` / `session.rollback()` manual.
 3. **Skema Terpusat:** Semua tabel baru didefinisikan di dalam `model/` agar hubungan relasi (*Foreign Key*) terjaga dan terdeteksi otomatis oleh Alembic.
 4. **Komunikasi Lintas Modul:** Gunakan `core/event_bus.py` untuk memicu proses antar-modul (contoh: konfirmasi pengiriman di modul *Sales* memicu pengurangan stok di *Inventory* dan jurnal HPP di *Accounting*).
 5. **Instalasi Modul**
