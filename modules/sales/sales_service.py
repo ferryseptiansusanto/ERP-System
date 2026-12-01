@@ -1,7 +1,7 @@
 # ---- file: modules/sales/sales_service.py ----
 from __future__ import annotations
 
-from typing import List, Optional
+from typing import List
 
 from sqlalchemy.orm import Session
 
@@ -15,6 +15,7 @@ from model.models import Partner, Product, Warehouse
 
 def load_customers(session: Session) -> List[Partner]:
     """Return customers (partners flagged as customer) ordered by name."""
+    # scope-exempt: Partner adalah master data global (tanpa company_id).
     return (
         session.query(Partner)
         .filter(Partner.is_customer.is_(True))
@@ -25,14 +26,15 @@ def load_customers(session: Session) -> List[Partner]:
 
 def load_products(session: Session) -> List[Product]:
     """Return products ordered by name."""
+    # scope-exempt: Product adalah master data global (tanpa company_id).
     return session.query(Product).order_by(Product.name).all()
 
 
-def load_warehouses(
-    session: Session, scope: Optional[AccessScope] = None
-) -> List[Warehouse]:
-    """Return warehouses of the active company, ordered by name."""
+def load_warehouses(session: Session, scope: AccessScope) -> List[Warehouse]:
+    """Return warehouses of the active company, ordered by name.
+
+    ``scope`` is mandatory: warehouses are company-level master data.
+    """
     query = session.query(Warehouse).order_by(Warehouse.name)
-    if scope is not None:
-        query = scope.apply_company(query, Warehouse)
+    query = scope.apply_company(query, Warehouse)
     return query.all()

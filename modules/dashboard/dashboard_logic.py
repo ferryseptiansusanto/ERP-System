@@ -10,6 +10,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 
+from core.access_scope import AccessScope
 from core.database import get_db_session
 from model.models import (
     CustomerInvoice,
@@ -71,6 +72,13 @@ class DashboardContext:
     today: date
     month_start: date
     month_end: date
+    #: Active company/branch scope; every operational query is filtered by it.
+    scope: AccessScope
+
+
+def _scope_query(query, model, ctx: "DashboardContext"):
+    """Filter ``query`` by the active location (company/branch)."""
+    return ctx.scope.apply(query, model)
 
 
 MetricBuilder = Callable[[Session, DashboardContext], Tuple[str, str]]
@@ -158,9 +166,11 @@ def _metric_total_partners(session: Session, ctx: DashboardContext) -> Tuple[str
 def _metric_total_journal_entries(
     session: Session, ctx: DashboardContext
 ) -> Tuple[str, str]:
-    total = session.query(func.count(JournalEntry.id)).scalar() or 0
+    total = _scope_query(
+        session.query(func.count(JournalEntry.id)), JournalEntry, ctx
+    ).scalar() or 0
     posted = (
-        session.query(func.count(JournalEntry.id))
+        _scope_query(session.query(func.count(JournalEntry.id)), JournalEntry, ctx)
         .filter(JournalEntry.status == DocumentStatus.DONE)
         .scalar()
         or 0
@@ -170,7 +180,7 @@ def _metric_total_journal_entries(
 
 def _metric_today_invoices(session: Session, ctx: DashboardContext) -> Tuple[str, str]:
     count = (
-        session.query(func.count(CustomerInvoice.id))
+        _scope_query(session.query(func.count(CustomerInvoice.id)), CustomerInvoice, ctx)
         .filter(CustomerInvoice.invoice_date == ctx.today)
         .scalar()
         or 0
@@ -180,6 +190,7 @@ def _metric_today_invoices(session: Session, ctx: DashboardContext) -> Tuple[str
 
 def _invoice_line_total(
     session: Session,
+    ctx: DashboardContext,
     start: Optional[date] = None,
     end: Optional[date] = None,
 ) -> Decimal:
@@ -187,19 +198,17 @@ def _invoice_line_total(
 
     Passing ``start``/``end`` restricts the range by invoice date.
     """
-    query = (
-        session.query(
-            func.coalesce(
-                func.sum(CustomerInvoiceLine.quantity * CustomerInvoiceLine.unit_price),
-                0,
-            )
+    query = session.query(
+        func.coalesce(
+            func.sum(CustomerInvoiceLine.quantity * CustomerInvoiceLine.unit_price),
+            0,
         )
-        .join(
-            CustomerInvoice,
-            CustomerInvoiceLine.customer_invoice_id == CustomerInvoice.id,
-        )
-        .filter(CustomerInvoice.status != DocumentStatus.CANCELLED)
+    ).join(
+        CustomerInvoice,
+        CustomerInvoiceLine.customer_invoice_id == CustomerInvoice.id,
     )
+    query = _scope_query(query, CustomerInvoice, ctx)
+    query = query.filter(CustomerInvoice.status != DocumentStatus.CANCELLED)
     if start is not None:
         query = query.filter(CustomerInvoice.invoice_date >= start)
     if end is not None:
@@ -210,47 +219,43 @@ def _invoice_line_total(
 def _metric_today_sales_value(
     session: Session, ctx: DashboardContext
 ) -> Tuple[str, str]:
-    value = _invoice_line_total(session, ctx.today, ctx.today)
+    value = _invoice_line_total(session, ctx, ctx.today, ctx.today)
     return format_currency(value), "total nilai invoice"
 
 
 def _metric_month_sales_value(
     session: Session, ctx: DashboardContext
 ) -> Tuple[str, str]:
-    value = _invoice_line_total(session, ctx.month_start, ctx.month_end)
+    value = _invoice_line_total(session, ctx, ctx.month_start, ctx.month_end)
     return format_currency(value), ctx.month_start.strftime("%B %Y")
 
 
 def _metric_month_purchase_value(
     session: Session, ctx: DashboardContext
 ) -> Tuple[str, str]:
-    value = (
-        session.query(
-            func.coalesce(
-                func.sum(PurchaseOrderLine.quantity * PurchaseOrderLine.unit_price),
-                0,
-            )
+    query = session.query(
+        func.coalesce(
+            func.sum(PurchaseOrderLine.quantity * PurchaseOrderLine.unit_price),
+            0,
         )
-        .join(
-            PurchaseOrder,
-            PurchaseOrderLine.purchase_order_id == PurchaseOrder.id,
-        )
-        .filter(
-            PurchaseOrder.order_date >= ctx.month_start,
-            PurchaseOrder.order_date <= ctx.month_end,
-            PurchaseOrder.status != DocumentStatus.CANCELLED,
-        )
-        .scalar()
+    ).join(
+        PurchaseOrder,
+        PurchaseOrderLine.purchase_order_id == PurchaseOrder.id,
     )
-    return format_currency(value), ctx.month_start.strftime("%B %Y")
+    query = _scope_query(query, PurchaseOrder, ctx).filter(
+        PurchaseOrder.order_date >= ctx.month_start,
+        PurchaseOrder.order_date <= ctx.month_end,
+        PurchaseOrder.status != DocumentStatus.CANCELLED,
+    )
+    return format_currency(query.scalar()), ctx.month_start.strftime("%B %Y")
 
 
 def _metric_receivable_value(
     session: Session, ctx: DashboardContext
 ) -> Tuple[str, str]:
-    value = _invoice_line_total(session)
+    value = _invoice_line_total(session, ctx)
     outstanding = (
-        session.query(func.count(CustomerInvoice.id))
+        _scope_query(session.query(func.count(CustomerInvoice.id)), CustomerInvoice, ctx)
         .filter(
             CustomerInvoice.status.in_(
                 (
@@ -271,7 +276,7 @@ def _metric_open_quotations(
     session: Session, ctx: DashboardContext
 ) -> Tuple[str, str]:
     count = (
-        session.query(func.count(Quotation.id))
+        _scope_query(session.query(func.count(Quotation.id)), Quotation, ctx)
         .filter(Quotation.status.in_(OPEN_STATUSES))
         .scalar()
         or 0
@@ -283,7 +288,7 @@ def _metric_open_sales_orders(
     session: Session, ctx: DashboardContext
 ) -> Tuple[str, str]:
     count = (
-        session.query(func.count(SalesOrder.id))
+        _scope_query(session.query(func.count(SalesOrder.id)), SalesOrder, ctx)
         .filter(SalesOrder.status.in_(OPEN_STATUSES))
         .scalar()
         or 0
@@ -295,7 +300,7 @@ def _metric_open_purchase_orders(
     session: Session, ctx: DashboardContext
 ) -> Tuple[str, str]:
     count = (
-        session.query(func.count(PurchaseOrder.id))
+        _scope_query(session.query(func.count(PurchaseOrder.id)), PurchaseOrder, ctx)
         .filter(PurchaseOrder.status.in_(OPEN_STATUSES))
         .scalar()
         or 0
@@ -306,7 +311,7 @@ def _metric_open_purchase_orders(
 def _metric_low_stock_count(
     session: Session, ctx: DashboardContext
 ) -> Tuple[str, str]:
-    totals = get_stock_totals(session)
+    totals = get_stock_totals(session, scope=ctx.scope)
     low = sum(1 for qty in totals.values() if qty < LOW_STOCK_THRESHOLD)
     return (
         format_number(low),
@@ -338,13 +343,14 @@ METRIC_BUILDERS: Dict[str, MetricBuilder] = {
 def _recent_invoice_rows(
     session: Session, ctx: DashboardContext
 ) -> List[List[str]]:
-    invoices = (
-        session.query(CustomerInvoice)
-        .options(joinedload(CustomerInvoice.customer))
-        .order_by(CustomerInvoice.invoice_date.desc(), CustomerInvoice.id.desc())
-        .limit(5)
-        .all()
+    query = _scope_query(
+        session.query(CustomerInvoice).options(joinedload(CustomerInvoice.customer)),
+        CustomerInvoice,
+        ctx,
     )
+    invoices = query.order_by(
+        CustomerInvoice.invoice_date.desc(), CustomerInvoice.id.desc()
+    ).limit(5).all()
     return [
         [
             invoice.code,
@@ -359,13 +365,14 @@ def _recent_invoice_rows(
 def _recent_sales_order_rows(
     session: Session, ctx: DashboardContext
 ) -> List[List[str]]:
-    orders = (
-        session.query(SalesOrder)
-        .options(joinedload(SalesOrder.customer))
-        .order_by(SalesOrder.order_date.desc(), SalesOrder.id.desc())
-        .limit(5)
-        .all()
+    query = _scope_query(
+        session.query(SalesOrder).options(joinedload(SalesOrder.customer)),
+        SalesOrder,
+        ctx,
     )
+    orders = query.order_by(
+        SalesOrder.order_date.desc(), SalesOrder.id.desc()
+    ).limit(5).all()
     return [
         [
             order.code,
@@ -380,13 +387,14 @@ def _recent_sales_order_rows(
 def _recent_purchase_order_rows(
     session: Session, ctx: DashboardContext
 ) -> List[List[str]]:
-    orders = (
-        session.query(PurchaseOrder)
-        .options(joinedload(PurchaseOrder.vendor))
-        .order_by(PurchaseOrder.order_date.desc(), PurchaseOrder.id.desc())
-        .limit(5)
-        .all()
+    query = _scope_query(
+        session.query(PurchaseOrder).options(joinedload(PurchaseOrder.vendor)),
+        PurchaseOrder,
+        ctx,
     )
+    orders = query.order_by(
+        PurchaseOrder.order_date.desc(), PurchaseOrder.id.desc()
+    ).limit(5).all()
     return [
         [
             order.code,
@@ -401,12 +409,10 @@ def _recent_purchase_order_rows(
 def _recent_journal_rows(
     session: Session, ctx: DashboardContext
 ) -> List[List[str]]:
-    entries = (
-        session.query(JournalEntry)
-        .order_by(JournalEntry.entry_date.desc(), JournalEntry.id.desc())
-        .limit(5)
-        .all()
-    )
+    query = _scope_query(session.query(JournalEntry), JournalEntry, ctx)
+    entries = query.order_by(
+        JournalEntry.entry_date.desc(), JournalEntry.id.desc()
+    ).limit(5).all()
     return [
         [
             entry.code,
@@ -437,10 +443,31 @@ class DashboardLogic:
         state: DashboardState,
         user: Optional[User],
         on_change: Optional[Callable[[], None]] = None,
+        scope: Optional[AccessScope] = None,
     ) -> None:
         self.state = state
         self.user = user
         self.on_change = on_change
+        self._scope = scope
+
+    @property
+    def scope(self) -> AccessScope:
+        """Company/branch scope of the active context.
+
+        Resolved from :data:`core.context.context_manager` on first use when no
+        scope was injected, so the dashboard can never query unrestricted data
+        by accident. Raises ``RuntimeError`` while no context is published.
+        """
+        if self._scope is None:
+            from core.context import context_manager
+
+            self._scope = context_manager.get().to_scope()
+        return self._scope
+
+    @scope.setter
+    def scope(self, value: AccessScope) -> None:
+        """Re-point the scope when the user switches location."""
+        self._scope = value
 
     # ------------------------------------------------------------------
     # Public API
@@ -500,6 +527,7 @@ class DashboardLogic:
             today=today,
             month_start=today.replace(day=1),
             month_end=today.replace(day=last_day),
+            scope=self.scope,
         )
 
     def _user_display_name(self) -> str:

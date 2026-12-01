@@ -42,9 +42,8 @@ class JournalLogic(BaseLogic):
         scope: Optional[AccessScope] = None,
         permissions: Optional["EffectivePermissions"] = None,
     ) -> None:
-        super().__init__(state, on_change, permissions=permissions)
-        self.scope = (
-            scope if scope is not None else AccessScope.unresolved()
+        super().__init__(
+            state, on_change, permissions=permissions, scope=scope
         )
 
     # ------------------------------------------------------------------
@@ -142,9 +141,12 @@ class JournalLogic(BaseLogic):
         return [self._to_snapshot(entry) for entry in entries]
 
     def _load_accounts(self, session: Session) -> List[AccountOption]:
-        accounts = (
-            session.query(ChartOfAccounts).order_by(ChartOfAccounts.code).all()
+        # Accounts are company-scoped master data with company-less template
+        # rows, so the shared-aware filter applies here as well.
+        query = self.scope.apply_with_shared(
+            session.query(ChartOfAccounts), ChartOfAccounts
         )
+        accounts = query.order_by(ChartOfAccounts.code).all()
         return [
             AccountOption(
                 id=account.id,
@@ -154,6 +156,10 @@ class JournalLogic(BaseLogic):
             )
             for account in accounts
         ]
+
+    def _is_account_visible(self, account: ChartOfAccounts) -> bool:
+        """True when ``account`` belongs to the active company or is shared."""
+        return self.scope.matches_company_or_shared(account.company_id)
 
     def _get_entry(self, session: Session, entry_id: UUID) -> JournalEntry:
         entry = session.get(JournalEntry, entry_id)
@@ -172,7 +178,8 @@ class JournalLogic(BaseLogic):
         for account_id, raw_debit, raw_credit in lines:
             if not account_id:
                 raise ValueError("Akun pada baris jurnal wajib dipilih.")
-            if session.get(ChartOfAccounts, account_id) is None:
+            account = session.get(ChartOfAccounts, account_id)
+            if account is None or not self._is_account_visible(account):
                 raise ValueError("Salah satu akun tidak ditemukan.")
             debit = parse_decimal(raw_debit, "Debit")
             credit = parse_decimal(raw_credit, "Kredit")
@@ -206,6 +213,9 @@ class JournalLogic(BaseLogic):
         self.state.error_message = ""
         self.state.success_message = ""
         try:
+            # Group mode (consolidation) is read-only: there is no single
+            # company/branch to own the write.
+            self.require_writable()
             with get_db_session() as session:
                 operation(session)
         except ValueError as exc:

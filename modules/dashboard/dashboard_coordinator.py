@@ -4,6 +4,7 @@ from typing import Callable, Optional
 
 import flet as ft
 
+from core.access_scope import AccessScope
 from core.base_module import BaseModule
 from model.models import User
 from modules.dashboard.dashboard_logic import DashboardLogic
@@ -19,13 +20,17 @@ class DashboardCoordinator(BaseModule):
         page: ft.Page,
         user: Optional[User],
         on_action: Optional[Callable[[DashboardAction], None]] = None,
+        scope: Optional[AccessScope] = None,
     ) -> None:
         self.page = page
         self.user = user
+        self.scope = scope
         self.state = DashboardState()
         # DashboardView registers itself as the change listener and re-renders
         # every time the logic reloads the dashboard data.
-        self.logic = DashboardLogic(state=self.state, user=self.user)
+        self.logic = DashboardLogic(
+            state=self.state, user=self.user, scope=self.scope
+        )
         self.view = DashboardView(logic=self.logic, on_action=on_action)
 
     @property

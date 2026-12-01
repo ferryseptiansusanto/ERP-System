@@ -60,9 +60,8 @@ class GoodsReceiptLogic(BaseLogic):
         scope: Optional[AccessScope] = None,
         permissions: Optional["EffectivePermissions"] = None,
     ) -> None:
-        super().__init__(state, on_change, permissions=permissions)
-        self.scope = (
-            scope if scope is not None else AccessScope.unresolved()
+        super().__init__(
+            state, on_change, permissions=permissions, scope=scope
         )
 
     # ------------------------------------------------------------------
@@ -113,8 +112,11 @@ class GoodsReceiptLogic(BaseLogic):
                 raise ValueError("Gudang wajib dipilih.")
             if session.get(Partner, vendor_id) is None:
                 raise ValueError("Vendor tidak ditemukan.")
-            if session.get(Warehouse, warehouse_id) is None:
-                raise ValueError("Gudang tidak ditemukan.")
+            warehouse = session.get(Warehouse, warehouse_id)
+            if warehouse is None or not self.scope.matches_company(
+                warehouse.company_id
+            ):
+                raise ValueError("Gudang tidak ditemukan pada perusahaan aktif.")
             if session.query(GoodsReceipt).filter(GoodsReceipt.code == code).first():
                 raise ValueError(f"Nomor dokumen '{code}' sudah digunakan.")
 
@@ -147,6 +149,7 @@ class GoodsReceiptLogic(BaseLogic):
                 raise ValueError("Hanya receipt berstatus draft yang dapat diproses.")
 
             move = StockMove(
+                **self.scope.stamp(),
                 code=f"GRN-{receipt.code}",
                 move_type=StockMoveType.IN,
                 warehouse_id=receipt.warehouse_id,
@@ -269,6 +272,9 @@ class GoodsReceiptLogic(BaseLogic):
         self.state.error_message = ""
         self.state.success_message = ""
         try:
+            # Group mode (consolidation) is read-only: there is no single
+            # company/branch to own the write.
+            self.require_writable()
             with get_db_session() as session:
                 operation(session)
         except ValueError as exc:

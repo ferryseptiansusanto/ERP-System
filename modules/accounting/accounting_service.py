@@ -25,12 +25,16 @@ def get_account_balance(
     session: Session,
     account_id: UUID,
     as_of: Optional[date] = None,
-    scope: Optional[AccessScope] = None,
+    *,
+    scope: AccessScope,
 ) -> Decimal:
     """Compute the debit/credit balance of an account from posted journal lines.
 
     The sign convention used across this module is:
         ASSET/EXPENSE = debit normal, LIABILITY/EQUITY/REVENUE = credit normal.
+
+    ``scope`` is mandatory: ledger balances are operational data, so the caller
+    must state the company/branch being reported.
     """
     query = (
         session.query(JournalEntryLine)
@@ -40,8 +44,7 @@ def get_account_balance(
             JournalEntry.status == DocumentStatus.DONE,
         )
     )
-    if scope is not None:
-        query = scope.apply(query, JournalEntry)
+    query = scope.apply(query, JournalEntry)
     if as_of:
         query = query.filter(JournalEntry.entry_date <= as_of)
 
@@ -58,12 +61,15 @@ def get_account_balance(
 
 
 def load_accounts(
-    session: Session, scope: Optional[AccessScope] = None
+    session: Session, *, scope: AccessScope
 ) -> List[ChartOfAccounts]:
-    """Return accounts ordered by code, optionally scoped to a company."""
+    """Return accounts ordered by code, filtered to the active company.
+
+    ``scope`` is mandatory; company-less template rows stay visible through
+    :meth:`AccessScope.apply_with_shared`.
+    """
     query = session.query(ChartOfAccounts)
-    if scope is not None:
-        query = scope.apply_with_shared(query, ChartOfAccounts)
+    query = scope.apply_with_shared(query, ChartOfAccounts)
     return query.order_by(ChartOfAccounts.code).all()
 
 
@@ -71,7 +77,8 @@ def get_ledger_rows(
     session: Session,
     account_id: UUID,
     as_of: Optional[date] = None,
-    scope: Optional[AccessScope] = None,
+    *,
+    scope: AccessScope,
 ) -> List[dict]:
     """Return journal lines for an account with a running balance."""
     query = (
@@ -87,8 +94,7 @@ def get_ledger_rows(
         )
         .order_by(JournalEntry.entry_date, JournalEntry.id)
     )
-    if scope is not None:
-        query = scope.apply(query, JournalEntry)
+    query = scope.apply(query, JournalEntry)
     if as_of:
         query = query.filter(JournalEntry.entry_date <= as_of)
 

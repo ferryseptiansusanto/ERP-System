@@ -42,10 +42,11 @@ class WarehouseLogic(BaseLogic):
         scope: Optional[AccessScope] = None,
         permissions: Optional["EffectivePermissions"] = None,
     ) -> None:
-        super().__init__(state, on_change, permissions=permissions)
-        # Explicit None check: an unrestricted scope is a valid value and must
-        # not be replaced by the deny-all default.
-        self.scope = scope if scope is not None else AccessScope.unresolved()
+        # The scope is resolved from ``context_manager`` lazily by BaseLogic
+        # when the shell does not inject one.
+        super().__init__(
+            state, on_change, permissions=permissions, scope=scope
+        )
 
     # ------------------------------------------------------------------
     # Public API
@@ -74,13 +75,11 @@ class WarehouseLogic(BaseLogic):
         code: str,
         name: str,
         is_active: bool,
-        company_id: Optional[UUID] = None,
     ) -> None:
         """Create a warehouse inside the active company.
 
-        ``company_id`` only exists for scripts/tests that build the logic
-        without a scope. The UI never sends it: the owning company is resolved
-        from ``AccessScope``, never from a form field.
+        The owning company is resolved from ``AccessScope`` (the active
+        context), never from a form field.
         """
         code = code.strip()
         name = name.strip()
@@ -90,9 +89,7 @@ class WarehouseLogic(BaseLogic):
             self.scope.require_company("menyimpan gudang")
             if not code or not name:
                 raise ValueError("Kode dan nama gudang wajib diisi.")
-            resolved_company_id = (
-                self.scope.stamp_company().get("company_id") or company_id
-            )
+            resolved_company_id = self.scope.stamp_company().get("company_id")
             if not resolved_company_id:
                 raise ValueError("Perusahaan aktif wajib dipilih.")
             if session.get(Company, resolved_company_id) is None:
@@ -115,7 +112,6 @@ class WarehouseLogic(BaseLogic):
         warehouse_id: Optional[UUID],
         name: str,
         is_active: bool,
-        company_id: Optional[UUID] = None,
     ) -> None:
         """Update a warehouse that belongs to the active company."""
         name = name.strip()
@@ -126,9 +122,7 @@ class WarehouseLogic(BaseLogic):
             if not name:
                 raise ValueError("Nama gudang wajib diisi.")
             warehouse = self._get_warehouse(session, warehouse_id)
-            resolved_company_id = (
-                self.scope.stamp_company().get("company_id") or company_id
-            )
+            resolved_company_id = self.scope.stamp_company().get("company_id")
             if not resolved_company_id:
                 raise ValueError("Perusahaan aktif wajib dipilih.")
             if session.get(Company, resolved_company_id) is None:
@@ -171,11 +165,7 @@ class WarehouseLogic(BaseLogic):
             raise ValueError("Gudang tidak ditemukan.")
         # Defence in depth: the list is already scoped, but a cached view could
         # still hold an id that belongs to another company.
-        if (
-            not self.scope.is_unrestricted
-            and self.scope.company_id is not None
-            and warehouse.company_id != self.scope.company_id
-        ):
+        if not self.scope.matches_company(warehouse.company_id):
             raise ValueError("Gudang tidak ditemukan.")
         return warehouse
 
@@ -199,6 +189,9 @@ class WarehouseLogic(BaseLogic):
         self.state.error_message = ""
         self.state.success_message = ""
         try:
+            # Group mode (consolidation) is read-only: there is no single
+            # company/branch to own the write.
+            self.require_writable()
             with get_db_session() as session:
                 operation(session)
         except ValueError as exc:

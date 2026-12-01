@@ -218,6 +218,95 @@ def resolve_permissions(
     return result
 
 
+def user_can_access_company(
+    session: Session, user_id: Optional[UUID], company_id: Optional[UUID]
+) -> bool:
+    """Return ``True`` when ``user_id`` may work inside ``company_id``.
+
+    Used by ``core.context.resolve_context`` to reject a context switch the
+    user has no right to make. Superadmins and holding admins span every
+    company; everybody else needs a membership row.
+    """
+    if user_id is None or company_id is None:
+        return False
+    user = session.get(User, user_id)
+    if user is None or not getattr(user, "is_active", True):
+        return False
+    if user.is_superadmin or user.is_superuser or _is_holding_admin(session, user):
+        return True
+    return _is_company_member(session, user.id, company_id)
+
+
+def user_can_access_branch(
+    session: Session, user_id: Optional[UUID], branch_id: Optional[UUID]
+) -> bool:
+    """Return ``True`` when ``user_id`` may work inside ``branch_id``.
+
+    Branch access requires company membership plus one of: an explicit
+    ``UserBranchAccess`` row, company-wide access, an assignment that lists the
+    branch, or an assignment flagged ``is_all_branches``.
+    """
+    if user_id is None or branch_id is None:
+        return False
+    branch = session.get(Branch, branch_id)
+    if branch is None:
+        return False
+    if not user_can_access_company(session, user_id, branch.company_id):
+        return False
+    user = session.get(User, user_id)
+    if user is not None and (
+        user.is_superadmin or user.is_superuser or _is_holding_admin(session, user)
+    ):
+        return True
+    if session.query(UserBranchAccess.id).filter(
+        UserBranchAccess.user_id == user_id,
+        UserBranchAccess.branch_id == branch_id,
+    ).first():
+        return True
+    if session.query(UserCompanyAccess.id).filter(
+        UserCompanyAccess.user_id == user_id,
+        UserCompanyAccess.company_id == branch.company_id,
+    ).first():
+        return True
+    if (
+        session.query(UserAssignmentBranch.id)
+        .join(UserAssignment, UserAssignment.id == UserAssignmentBranch.assignment_id)
+        .filter(
+            UserAssignment.user_id == user_id,
+            UserAssignmentBranch.branch_id == branch_id,
+        )
+        .first()
+    ):
+        return True
+    return (
+        session.query(UserAssignment.id)
+        .filter(
+            UserAssignment.user_id == user_id,
+            UserAssignment.company_id == branch.company_id,
+            UserAssignment.is_all_branches.is_(True),
+        )
+        .first()
+        is not None
+    )
+
+
+def user_can_access_group(
+    session: Session, user_id: Optional[UUID], group_id: Optional[UUID]
+) -> bool:
+    """Return ``True`` when ``user_id`` may switch to a reporting group.
+
+    Reporting-group membership arrives with the group domain (Tahap 4), so
+    until then only a superadmin or holding admin may select a group. That
+    keeps a regular user from widening his scope by guessing an id.
+    """
+    if user_id is None or group_id is None:
+        return False
+    user = session.get(User, user_id)
+    if user is None or not getattr(user, "is_active", True):
+        return False
+    return user.is_superadmin or user.is_superuser or _is_holding_admin(session, user)
+
+
 def _role_ids(
     session: Session, user: User, company_id: Optional[UUID]
 ) -> Set[UUID]:

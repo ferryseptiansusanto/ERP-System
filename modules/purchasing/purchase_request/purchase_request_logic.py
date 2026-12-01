@@ -51,9 +51,8 @@ class PurchaseRequestLogic(BaseLogic):
         scope: Optional[AccessScope] = None,
         permissions: Optional["EffectivePermissions"] = None,
     ) -> None:
-        super().__init__(state, on_change, permissions=permissions)
-        self.scope = (
-            scope if scope is not None else AccessScope.unresolved()
+        super().__init__(
+            state, on_change, permissions=permissions, scope=scope
         )
 
     # ------------------------------------------------------------------
@@ -98,8 +97,11 @@ class PurchaseRequestLogic(BaseLogic):
                 raise ValueError("Nomor dokumen wajib diisi.")
             if not warehouse_id:
                 raise ValueError("Gudang wajib dipilih.")
-            if session.get(Warehouse, warehouse_id) is None:
-                raise ValueError("Gudang tidak ditemukan.")
+            warehouse = session.get(Warehouse, warehouse_id)
+            if warehouse is None or not self.scope.matches_company(
+                warehouse.company_id
+            ):
+                raise ValueError("Gudang tidak ditemukan pada perusahaan aktif.")
             if (
                 session.query(PurchaseRequest)
                 .filter(PurchaseRequest.code == code)
@@ -219,6 +221,9 @@ class PurchaseRequestLogic(BaseLogic):
         self.state.error_message = ""
         self.state.success_message = ""
         try:
+            # Group mode (consolidation) is read-only: there is no single
+            # company/branch to own the write.
+            self.require_writable()
             with get_db_session() as session:
                 operation(session)
         except ValueError as exc:

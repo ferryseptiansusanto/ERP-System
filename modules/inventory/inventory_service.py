@@ -30,9 +30,16 @@ def get_on_hand(
     session: Session,
     product_id: UUID,
     warehouse_id: Optional[UUID] = None,
-    scope: Optional[AccessScope] = None,
+    *,
+    scope: AccessScope,
 ) -> Decimal:
-    """Compute the on-hand quantity of a product (optionally per warehouse)."""
+    """Compute the on-hand quantity of a product (optionally per warehouse).
+
+    ``scope`` is mandatory: stock is operational data, so every caller must
+    state the company/branch it is asking about. Pass
+    :meth:`AccessScope.unresolved` only from scripts that really need the
+    legacy unrestricted behaviour.
+    """
     total = Decimal("0")
     query = (
         session.query(StockMove, StockMoveLine.quantity)
@@ -42,8 +49,7 @@ def get_on_hand(
             StockMove.status == DocumentStatus.DONE,
         )
     )
-    if scope is not None:
-        query = scope.apply(query, StockMove)
+    query = scope.apply(query, StockMove)
     rows = query.all()
     for move, quantity in rows:
         for wh_id, sign in _warehouse_effects(move):
@@ -53,17 +59,19 @@ def get_on_hand(
 
 
 def get_stock_totals(
-    session: Session, scope: Optional[AccessScope] = None
+    session: Session, *, scope: AccessScope
 ) -> Dict[UUID, Decimal]:
-    """Return the on-hand quantity of every product across all warehouses."""
+    """Return the on-hand quantity of every product across all warehouses.
+
+    ``scope`` is mandatory (see :func:`get_on_hand`).
+    """
     totals: Dict[UUID, Decimal] = {}
     query = (
         session.query(StockMove, StockMoveLine.product_id, StockMoveLine.quantity)
         .join(StockMoveLine, StockMoveLine.stock_move_id == StockMove.id)
         .filter(StockMove.status == DocumentStatus.DONE)
     )
-    if scope is not None:
-        query = scope.apply(query, StockMove)
+    query = scope.apply(query, StockMove)
     for move, product_id, quantity in query.all():
         for _warehouse_id, sign in _warehouse_effects(move):
             totals[product_id] = totals.get(product_id, Decimal("0")) + sign * quantity
@@ -74,9 +82,13 @@ def get_stock_card_rows(
     session: Session,
     product_id: UUID,
     warehouse_id: Optional[UUID] = None,
-    scope: Optional[AccessScope] = None,
+    *,
+    scope: AccessScope,
 ) -> List[dict]:
-    """Return movement history with a running balance for a product."""
+    """Return movement history with a running balance for a product.
+
+    ``scope`` is mandatory (see :func:`get_on_hand`).
+    """
     query = (
         session.query(StockMove, StockMoveLine.quantity)
         .join(StockMoveLine, StockMoveLine.stock_move_id == StockMove.id)
@@ -90,8 +102,7 @@ def get_stock_card_rows(
         )
         .order_by(StockMove.created_at, StockMove.id)
     )
-    if scope is not None:
-        query = scope.apply(query, StockMove)
+    query = scope.apply(query, StockMove)
     rows = query.all()
 
     balance = Decimal("0")

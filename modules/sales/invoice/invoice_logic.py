@@ -49,10 +49,11 @@ class InvoiceLogic(BaseLogic):
         scope: Optional[AccessScope] = None,
         permissions: Optional["EffectivePermissions"] = None,
     ) -> None:
-        super().__init__(state, on_change, permissions=permissions)
-        # Explicit None check: a deny-all scope is falsy-ish by design and must
-        # not be replaced by the unrestricted default.
-        self.scope = scope if scope is not None else AccessScope.unresolved()
+        # The scope is resolved from ``context_manager`` lazily by BaseLogic
+        # when the shell does not inject one.
+        super().__init__(
+            state, on_change, permissions=permissions, scope=scope
+        )
 
     # ------------------------------------------------------------------
     # Public API
@@ -236,6 +237,9 @@ class InvoiceLogic(BaseLogic):
         self.state.error_message = ""
         self.state.success_message = ""
         try:
+            # Group mode (consolidation) is read-only: there is no single
+            # company/branch to own the write.
+            self.require_writable()
             with get_db_session() as session:
                 operation(session)
         except ValueError as exc:

@@ -1,6 +1,3 @@
----
-disabled: true
----
 # 10 — Architecture: Coordinator Pattern and Unidirectional Data Flow
 
 ## Layer model

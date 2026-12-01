@@ -8,7 +8,13 @@ from typing import Dict, List
 import flet as ft
 
 from core.access_scope import AccessScope
-from core.context import AppContext, context_manager
+from core.context import (
+    AppContext,
+    activate_context,
+    context_manager,
+    load_saved_context,
+    save_context_preference,
+)
 from core.database import get_db_session, warm_up_database
 from core.module_catalog import MODULE_BY_ID
 from core.permissions import resolve_permissions
@@ -155,10 +161,16 @@ class AppMainCoordinator:
             self.state.location_error_message = (
                 "Gagal memuat penugasan perusahaan dan cabang."
             )
+        # Restore the location this user picked in a previous session when it is
+        # still available; otherwise keep the computed default.
+        default_key = self._saved_location_key(user, options) or default_key
         self.logic.set_location_options(options, default_key)
         self.logic.set_current_user(user)
         self._location_signature = self._structure_signature()
         self._refresh_permissions()
+        # Publish the active context right after login so the dashboard and
+        # every module resolve the same company/branch scope.
+        self._current_scope(reason="login")
 
     def _structure_signature(self) -> tuple[int, int]:
         """Cheap fingerprint of the company/branch structure."""
@@ -198,6 +210,9 @@ class AppMainCoordinator:
             options, self.state.active_location_key or default_key
         )
         self._refresh_permissions()
+        # The fallback may have moved the user to another location, so publish
+        # the matching context before any module query runs.
+        self._current_scope(reason="location_fallback")
 
     def _handle_location_change(self, key: str) -> None:
         previous_key = self.state.active_location_key
@@ -206,7 +221,8 @@ class AppMainCoordinator:
         # Roles are attached per company assignment, so switching location can
         # change the effective permission set.
         self._refresh_permissions()
-        scope = self._current_scope()
+        scope = self._current_scope(reason="location_change")
+        self._save_location_preference()
         for coordinator in self._module_instances.values():
             logic = getattr(coordinator, "logic", None)
             # Cached modules captured the previous scope at construction time;
@@ -219,6 +235,10 @@ class AppMainCoordinator:
             refresh = getattr(logic, "refresh", None)
             if callable(refresh):
                 refresh()
+        # The dashboard aggregates company data, so it is rebuilt for the new
+        # scope the next time it is shown.
+        self._dashboard_view = None
+        self._dashboard_coordinator = None
         # Permissions changed with the location, so the sidebar and content
         # must be rebuilt even when no module was opened yet.
         self.logic.notify_change()
@@ -510,6 +530,7 @@ class AppMainCoordinator:
                 page=self.page,
                 user=self.logic.state.current_user,
                 on_action=self._handle_dashboard_action,
+                scope=self._current_scope(),
             )
             self._dashboard_view = self._dashboard_coordinator.get_main_view()
         return self._dashboard_view
@@ -777,21 +798,67 @@ class AppMainCoordinator:
             ),
         ]
 
-    def _current_scope(self) -> AccessScope:
+    def _current_scope(self, reason: str = "switch") -> AccessScope:
         """Publish the active context and return its data scope.
 
         ``AppMainState.active_location`` holds the user's selection; the
         canonical context object and its scope resolution live in
         ``core.context``/``core.access_scope`` so logic code never has to
-        inspect UI state.
+        inspect UI state. Publishing goes through
+        :func:`core.context.activate_context`, which records every real
+        location change in ``audit_logs`` (see ``reason``).
         """
         user = self.logic.state.current_user
         context = AppContext.from_location(
             self.state.active_location,
             user_id=user.id if user is not None else None,
+            permissions=self.state.permissions,
         )
-        context_manager.set(context)
-        return context.to_scope()
+        activate_context(context, reason=reason)
+        # Read the scope back from the manager: modules always receive the
+        # published context, never the raw UI selection.
+        return context_manager.get().to_scope()
+
+    def _saved_location_key(
+        self, user: User, options: List[LocationOption]
+    ) -> str | None:
+        """Return the key of the location this user selected last session.
+
+        ``user_context_preferences`` stores entity/branch/consolidated flags,
+        so the key is matched back against the options the user may still
+        access. A stale preference simply falls back to the default location.
+        """
+        try:
+            with get_db_session() as session:
+                saved = load_saved_context(session, user.id)
+        except SQLAlchemyError:
+            logging.getLogger(__name__).exception(
+                "Failed to load the saved user context"
+            )
+            return None
+        if saved is None:
+            return None
+        for option in options:
+            if (
+                option.company_id == saved.entity_id
+                and option.branch_id == saved.branch_id
+                and option.is_consolidated == saved.is_consolidated
+            ):
+                return option.key
+        return None
+
+    def _save_location_preference(self) -> None:
+        """Persist the active location as the default for the next login."""
+        context = context_manager.peek()
+        if context is None or context.user_id is None:
+            return
+        try:
+            with get_db_session() as session:
+                save_context_preference(session, context)
+        except SQLAlchemyError:
+            logging.getLogger(__name__).exception(
+                "Failed to save the user context preference"
+            )
 
     def _spec(
         self,

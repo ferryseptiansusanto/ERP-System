@@ -34,9 +34,8 @@ class CoaLogic(BaseLogic):
         scope: Optional[AccessScope] = None,
         permissions: Optional["EffectivePermissions"] = None,
     ) -> None:
-        super().__init__(state, on_change, permissions=permissions)
-        self.scope = (
-            scope if scope is not None else AccessScope.unresolved()
+        super().__init__(
+            state, on_change, permissions=permissions, scope=scope
         )
 
     # ------------------------------------------------------------------
@@ -161,9 +160,10 @@ class CoaLogic(BaseLogic):
         account = session.get(ChartOfAccounts, account_id)
         if account is None:
             raise ValueError("Akun tidak ditemukan.")
-        if not self.scope.is_unrestricted and self.scope.company_id is not None:
-            if account.company_id not in (None, self.scope.company_id):
-                raise ValueError("Akun tidak ditemukan pada perusahaan aktif.")
+        # Company-level master data: a NULL company_id marks a shared template
+        # row every company may use (see AccessScope.apply_with_shared).
+        if not self.scope.matches_company_or_shared(account.company_id):
+            raise ValueError("Akun tidak ditemukan pada perusahaan aktif.")
         return account
 
     @staticmethod
@@ -186,6 +186,9 @@ class CoaLogic(BaseLogic):
         self.state.error_message = ""
         self.state.success_message = ""
         try:
+            # Group mode (consolidation) is read-only: there is no single
+            # company/branch to own the write.
+            self.require_writable()
             with get_db_session() as session:
                 operation(session)
         except ValueError as exc:

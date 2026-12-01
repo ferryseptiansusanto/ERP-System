@@ -32,6 +32,11 @@ class AccessScope:
     # True when the user asked for a consolidated view (all branches of a
     # company, or all companies for a holding admin).
     is_consolidated: bool = False
+    # True for the consolidation *group* mode (``AppContext.is_group_mode``):
+    # every company is readable, but nothing may be written. Company-level
+    # consolidated views keep this ``False`` so company master data stays
+    # editable there.
+    is_group_mode: bool = False
     # Explicit unrestricted flag: no filtering at all.
     is_unrestricted: bool = True
 
@@ -69,12 +74,19 @@ class AccessScope:
         )
 
     @classmethod
-    def for_all_companies(cls) -> "AccessScope":
-        """Holding-level consolidated view across every company."""
+    def for_all_companies(cls, is_group_mode: bool = True) -> "AccessScope":
+        """Holding-level consolidated view across every company.
+
+        This is the *group* mode view: it spans every legal entity, so the
+        contract in ``11-context-switching.md`` makes it read-only. Pass
+        ``is_group_mode=False`` only for a read-only report that must not be
+        treated as the group context.
+        """
         return cls(
             company_id=None,
             branch_id=None,
             is_consolidated=True,
+            is_group_mode=is_group_mode,
             is_unrestricted=False,
         )
 
@@ -153,6 +165,21 @@ class AccessScope:
             f"Pilih cabang aktif terlebih dahulu sebelum {action}."
         )
 
+    def require_writable(self, action: str = "menyimpan data") -> None:
+        """Raise when the scope is the read-only consolidation group mode.
+
+        ``11-context-switching.md`` makes group mode read-only: it spans every
+        company at once, so there is no single owner to stamp on a new row and
+        no single company to accept an update. Every ``_mutate`` wrapper calls
+        this before touching the database.
+        """
+        if self.is_unrestricted or not self.is_group_mode:
+            return
+        raise ValueError(
+            "Mode grup hanya untuk melihat laporan konsolidasi. Pilih "
+            f"perusahaan atau cabang aktif terlebih dahulu sebelum {action}."
+        )
+
     def require_company(self, action: str = "menyimpan data") -> None:
         """Raise when a company-level write has no company selected."""
         if self.is_unrestricted or self.company_id is not None:
@@ -166,6 +193,32 @@ class AccessScope:
         if self.is_unrestricted:
             return {}
         return {"company_id": self.company_id}
+
+    def matches_company(self, company_id: Optional[UUID]) -> bool:
+        """Return ``True`` when a company-level row belongs to this scope.
+
+        Company-level master data (warehouses, chart of accounts) carries no
+        branch, so :meth:`matches` cannot be used here: it would demand a
+        branch match and reject every row.
+        """
+        if self.is_unrestricted:
+            return True
+        if self.company_id is None:
+            return self.is_consolidated
+        return company_id == self.company_id
+
+    def matches_company_or_shared(self, company_id: Optional[UUID]) -> bool:
+        """Return ``True`` when a company-level row is visible in this scope.
+
+        Used by master data such as the chart of accounts, where a NULL
+        ``company_id`` marks a template row every company may use. It is the
+        in-memory counterpart of :meth:`apply_with_shared`.
+        """
+        if self.is_unrestricted or company_id is None:
+            return True
+        if self.company_id is None:
+            return self.is_consolidated
+        return company_id == self.company_id
 
     def matches(self, company_id: Optional[UUID], branch_id: Optional[UUID]) -> bool:
         """Return ``True`` when a row belongs to this scope (in-memory check)."""

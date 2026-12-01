@@ -52,9 +52,8 @@ class VendorBillLogic(BaseLogic):
         scope: Optional[AccessScope] = None,
         permissions: Optional["EffectivePermissions"] = None,
     ) -> None:
-        super().__init__(state, on_change, permissions=permissions)
-        self.scope = (
-            scope if scope is not None else AccessScope.unresolved()
+        super().__init__(
+            state, on_change, permissions=permissions, scope=scope
         )
 
     # ------------------------------------------------------------------
@@ -235,6 +234,9 @@ class VendorBillLogic(BaseLogic):
         self.state.error_message = ""
         self.state.success_message = ""
         try:
+            # Group mode (consolidation) is read-only: there is no single
+            # company/branch to own the write.
+            self.require_writable()
             with get_db_session() as session:
                 operation(session)
         except ValueError as exc:

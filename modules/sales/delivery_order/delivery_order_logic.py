@@ -61,9 +61,8 @@ class DeliveryOrderLogic(BaseLogic):
         scope: Optional[AccessScope] = None,
         permissions: Optional["EffectivePermissions"] = None,
     ) -> None:
-        super().__init__(state, on_change, permissions=permissions)
-        self.scope = (
-            scope if scope is not None else AccessScope.unresolved()
+        super().__init__(
+            state, on_change, permissions=permissions, scope=scope
         )
 
     # ------------------------------------------------------------------
@@ -114,8 +113,11 @@ class DeliveryOrderLogic(BaseLogic):
                 raise ValueError("Gudang wajib dipilih.")
             if session.get(Partner, customer_id) is None:
                 raise ValueError("Customer tidak ditemukan.")
-            if session.get(Warehouse, warehouse_id) is None:
-                raise ValueError("Gudang tidak ditemukan.")
+            warehouse = session.get(Warehouse, warehouse_id)
+            if warehouse is None or not self.scope.matches_company(
+                warehouse.company_id
+            ):
+                raise ValueError("Gudang tidak ditemukan pada perusahaan aktif.")
             if session.query(DeliveryOrder).filter(DeliveryOrder.code == code).first():
                 raise ValueError(f"Nomor dokumen '{code}' sudah digunakan.")
 
@@ -149,7 +151,9 @@ class DeliveryOrderLogic(BaseLogic):
 
             # Validate sufficient stock before creating the move.
             for line in order.lines:
-                on_hand = get_on_hand(session, line.product_id, order.warehouse_id)
+                on_hand = get_on_hand(
+                    session, line.product_id, order.warehouse_id, scope=self.scope
+                )
                 if line.quantity > on_hand:
                     raise ValueError(
                         f"Stok tidak mencukupi untuk salah satu produk "
@@ -157,6 +161,7 @@ class DeliveryOrderLogic(BaseLogic):
                     )
 
             move = StockMove(
+                **self.scope.stamp(),
                 code=f"DO-{order.code}",
                 move_type=StockMoveType.OUT,
                 warehouse_id=order.warehouse_id,
@@ -281,6 +286,9 @@ class DeliveryOrderLogic(BaseLogic):
         self.state.error_message = ""
         self.state.success_message = ""
         try:
+            # Group mode (consolidation) is read-only: there is no single
+            # company/branch to own the write.
+            self.require_writable()
             with get_db_session() as session:
                 operation(session)
         except ValueError as exc:

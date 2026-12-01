@@ -1,3 +1,6 @@
+---
+disabled: true
+---
 # 15 — Model Layout: One File per Domain
 
 This rule fixes the **SQLAlchemy mapping style** and the **target file layout** of

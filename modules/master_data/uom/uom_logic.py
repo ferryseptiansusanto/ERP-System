@@ -164,6 +164,8 @@ class UomLogic(BaseLogic):
         self.state.error_message = ""
         self.state.success_message = ""
         try:
+            # Group mode (konsolidasi) bersifat read-only untuk semua penulisan.
+            self.require_writable()
             with get_db_session() as session:
                 operation(session)
         except ValueError as exc:

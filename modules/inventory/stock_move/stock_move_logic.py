@@ -49,9 +49,8 @@ class StockMoveLogic(BaseLogic):
         scope: Optional[AccessScope] = None,
         permissions: Optional["EffectivePermissions"] = None,
     ) -> None:
-        super().__init__(state, on_change, permissions=permissions)
-        self.scope = (
-            scope if scope is not None else AccessScope.unresolved()
+        super().__init__(
+            state, on_change, permissions=permissions, scope=scope
         )
 
     # ------------------------------------------------------------------
@@ -111,13 +110,19 @@ class StockMoveLogic(BaseLogic):
                 raise ValueError("Gudang tujuan wajib dipilih untuk transfer.")
             if session.query(StockMove).filter(StockMove.code == code).first():
                 raise ValueError(f"Nomor dokumen '{code}' sudah digunakan.")
-            if session.get(Warehouse, warehouse_id) is None:
-                raise ValueError("Gudang asal tidak ditemukan.")
-            if (
-                destination_warehouse_id
-                and session.get(Warehouse, destination_warehouse_id) is None
+            warehouse = session.get(Warehouse, warehouse_id)
+            if warehouse is None or not self.scope.matches_company(
+                warehouse.company_id
             ):
-                raise ValueError("Gudang tujuan tidak ditemukan.")
+                raise ValueError("Gudang asal tidak ditemukan pada perusahaan aktif.")
+            if destination_warehouse_id:
+                destination = session.get(Warehouse, destination_warehouse_id)
+                if destination is None or not self.scope.matches_company(
+                    destination.company_id
+                ):
+                    raise ValueError(
+                        "Gudang tujuan tidak ditemukan pada perusahaan aktif."
+                    )
 
             parsed_lines = self._parse_lines(session, lines)
 
@@ -182,6 +187,7 @@ class StockMoveLogic(BaseLogic):
         return [self._to_snapshot(move) for move in moves]
 
     def _load_products(self, session: Session) -> List[ProductOption]:
+        # scope-exempt: Product adalah master data global (tanpa company_id).
         products = session.query(Product).order_by(Product.name).all()
         return [
             ProductOption(id=product.id, sku=product.sku, name=product.name)
@@ -252,6 +258,9 @@ class StockMoveLogic(BaseLogic):
         self.state.error_message = ""
         self.state.success_message = ""
         try:
+            # Group mode (consolidation) is read-only: there is no single
+            # company/branch to own the write.
+            self.require_writable()
             with get_db_session() as session:
                 operation(session)
         except ValueError as exc:

@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, Callable, List, Optional
 
 import flet as ft
 
+from core.context import context_manager
 from core.theme import AppColors
 from modules.app_main.app_main_logic import AppMainLogic
 from modules.app_main.app_main_state import AppCategory, ModuleSpec
@@ -56,11 +57,16 @@ class AppMainView(ft.Column):
         self.submenu_divider = ft.VerticalDivider(width=1)
 
         # 4. Area konten utama
+        self.read_only_banner = self._build_read_only_banner()
         self.content_area = ft.Container(
             expand=True,
             bgcolor=AppColors.PAGE_BG,
             padding=20,
-            content=self.dynamic_content_container,
+            content=ft.Column(
+                expand=True,
+                spacing=12,
+                controls=[self.read_only_banner, self.dynamic_content_container],
+            ),
         )
 
         body_content = ft.Row(
@@ -214,6 +220,38 @@ class AppMainView(ft.Column):
             ),
         )
 
+    def _build_read_only_banner(self) -> ft.Control:
+        """Banner shown while the active context is the read-only group view.
+
+        The logic layer already refuses every write in group mode
+        (``AccessScope.require_writable``); this label explains *why* the
+        add/edit/delete actions are disabled.
+        """
+        return ft.Container(
+            visible=False,
+            bgcolor=AppColors.WARNING_BG,
+            padding=ft.Padding.symmetric(horizontal=14, vertical=10),
+            border_radius=8,
+            content=ft.Row(
+                spacing=10,
+                controls=[
+                    ft.Icon(
+                        ft.Icons.VISIBILITY,
+                        size=18,
+                        color=AppColors.WARNING,
+                    ),
+                    ft.Text(
+                        "Mode grup (konsolidasi): hanya lihat. Pilih perusahaan "
+                        "atau cabang pada pemilih konteks untuk menambah atau "
+                        "mengubah data.",
+                        size=12,
+                        color=AppColors.TEXT_SECONDARY,
+                        expand=True,
+                    ),
+                ],
+            ),
+        )
+
     def _build_no_access_state(self) -> ft.Control:
         """Content shown when the selected module is no longer permitted."""
         return ft.Container(
@@ -272,6 +310,13 @@ class AppMainView(ft.Column):
     # ------------------------------------------------------------------
     def render(self) -> None:
         authenticated = self.logic.state.is_authenticated
+
+        # Group mode (konsolidasi) is read-only: surface it so the disabled
+        # write actions make sense.
+        context = context_manager.peek()
+        self.read_only_banner.visible = bool(
+            authenticated and context is not None and context.is_group_mode()
+        )
 
         # Before login only the login screen is visible; every navigation
         # option (top bar, tabs, sidebars) appears after authentication.

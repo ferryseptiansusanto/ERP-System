@@ -39,9 +39,8 @@ class StockCardLogic(BaseLogic):
         scope: Optional[AccessScope] = None,
         permissions: Optional["EffectivePermissions"] = None,
     ) -> None:
-        super().__init__(state, on_change, permissions=permissions)
-        self.scope = (
-            scope if scope is not None else AccessScope.unresolved()
+        super().__init__(
+            state, on_change, permissions=permissions, scope=scope
         )
 
     # ------------------------------------------------------------------
@@ -114,6 +113,7 @@ class StockCardLogic(BaseLogic):
         self._notify()
 
     def _load_products(self, session: Session) -> List[ProductOption]:
+        # scope-exempt: Product adalah master data global (tanpa company_id).
         products = session.query(Product).order_by(Product.name).all()
         return [
             ProductOption(id=product.id, sku=product.sku, name=product.name)

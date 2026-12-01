@@ -9,6 +9,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from core.base_logic import BaseLogic
+from core.context import context_manager
 from core.database import get_db_session
 from model.models import (
     Branch,
@@ -41,7 +42,14 @@ class CompanyValues(TypedDict):
 
 
 class CompanyLogic(BaseLogic):
-    """Business logic and data access for company records."""
+    """Business logic and data access for company records.
+
+    ``company_id`` parameters here identify the *record being administered*
+    (the company register itself), not the active context: they are always
+    re-validated with :meth:`_get_accessible_company` /
+    :meth:`_require_company_management`. Operational modules must never accept
+    a company id from the form — they get their scope from ``context_manager``.
+    """
 
     module_id = "master_data_company"
 
@@ -392,6 +400,12 @@ class CompanyLogic(BaseLogic):
     ) -> Optional[UUID]:
         if not accessible_company_ids:
             return None
+        # Follow the header context switcher first: the company the user is
+        # working in is the natural default for branch management. The context
+        # is published by the shell, never typed into a form.
+        context = context_manager.peek()
+        if context is not None and context.entity_id in accessible_company_ids:
+            return context.entity_id
         if self.is_global_admin:
             return (
                 session.query(Company.id)
@@ -596,6 +610,8 @@ class CompanyLogic(BaseLogic):
         self.state.error_message = ""
         self.state.success_message = ""
         try:
+            # Group mode (konsolidasi) bersifat read-only untuk semua penulisan.
+            self.require_writable()
             with get_db_session() as session:
                 operation(session)
         except ValueError as exc:

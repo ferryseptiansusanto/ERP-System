@@ -51,9 +51,8 @@ class StockOpnameLogic(BaseLogic):
         scope: Optional[AccessScope] = None,
         permissions: Optional["EffectivePermissions"] = None,
     ) -> None:
-        super().__init__(state, on_change, permissions=permissions)
-        self.scope = (
-            scope if scope is not None else AccessScope.unresolved()
+        super().__init__(
+            state, on_change, permissions=permissions, scope=scope
         )
 
     # ------------------------------------------------------------------
@@ -98,8 +97,11 @@ class StockOpnameLogic(BaseLogic):
                 raise ValueError("Nomor dokumen opname wajib diisi.")
             if not warehouse_id:
                 raise ValueError("Gudang wajib dipilih.")
-            if session.get(Warehouse, warehouse_id) is None:
-                raise ValueError("Gudang tidak ditemukan.")
+            warehouse = session.get(Warehouse, warehouse_id)
+            if warehouse is None or not self.scope.matches_company(
+                warehouse.company_id
+            ):
+                raise ValueError("Gudang tidak ditemukan pada perusahaan aktif.")
             if session.query(StockOpname).filter(StockOpname.code == code).first():
                 raise ValueError(f"Nomor dokumen '{code}' sudah digunakan.")
 
@@ -139,6 +141,7 @@ class StockOpnameLogic(BaseLogic):
             ]
             if adjustment_lines:
                 move = StockMove(
+                    **self.scope.stamp(),
                     code=f"ADJ-{opname.code}",
                     move_type=StockMoveType.ADJUSTMENT,
                     warehouse_id=opname.warehouse_id,
@@ -190,6 +193,7 @@ class StockOpnameLogic(BaseLogic):
         return [self._to_snapshot(opname) for opname in opnames]
 
     def _load_products(self, session: Session) -> List[ProductOption]:
+        # scope-exempt: Product adalah master data global (tanpa company_id).
         products = session.query(Product).order_by(Product.name).all()
         return [
             ProductOption(id=product.id, sku=product.sku, name=product.name)
@@ -228,7 +232,7 @@ class StockOpnameLogic(BaseLogic):
             if session.get(Product, product_id) is None:
                 raise ValueError("Salah satu produk tidak ditemukan.")
             actual = parse_decimal(raw_actual, "Kuantitas aktual")
-            system = get_on_hand(session, product_id, warehouse_id)
+            system = get_on_hand(session, product_id, warehouse_id, scope=self.scope)
             parsed.append((product_id, system, actual))
         return parsed
 
@@ -260,6 +264,9 @@ class StockOpnameLogic(BaseLogic):
         self.state.error_message = ""
         self.state.success_message = ""
         try:
+            # Group mode (consolidation) is read-only: there is no single
+            # company/branch to own the write.
+            self.require_writable()
             with get_db_session() as session:
                 operation(session)
         except ValueError as exc:

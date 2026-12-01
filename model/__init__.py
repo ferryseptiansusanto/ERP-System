@@ -43,6 +43,7 @@ from model.company import (
     Branch,
     Company,
 )
+from model.context import UserContextPreference
 from model.inventory import (
     StockMove,
     StockMoveLine,
@@ -127,6 +128,7 @@ __all__ = [
     "UserAssignmentRole",
     "UserBranchAccess",
     "UserCompanyAccess",
+    "UserContextPreference",
     "UserPermissionOverride",
     "VendorBill",
     "VendorBillLine",

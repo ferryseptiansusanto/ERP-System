@@ -533,10 +533,23 @@ class UserLogic(BaseLogic):
         if len(set(company_ids)) != len(company_ids):
             raise ValueError("Perusahaan yang sama tidak boleh ditambahkan dua kali.")
 
+        # ``company_id``/``branch_ids`` come from the assignment form, so they
+        # are validated against the acting admin's own scope instead of being
+        # trusted as-is.
+        allowed_company_ids = self._scoped_company_ids(session)
+
         for assignment_data in assignments:
             company = session.get(Company, assignment_data.company_id)
             if company is None:
                 raise ValueError("Perusahaan pada penugasan tidak ditemukan.")
+            if (
+                allowed_company_ids is not None
+                and company.id not in allowed_company_ids
+            ):
+                raise ValueError(
+                    "Anda tidak berwenang menugaskan perusahaan "
+                    f"'{company.name}'."
+                )
             if not assignment_data.role_ids:
                 raise ValueError(
                     f"Pilih minimal satu role untuk perusahaan '{company.name}'."
@@ -568,6 +581,14 @@ class UserLogic(BaseLogic):
             if not set(branch_ids).issubset(company_branches):
                 raise ValueError(
                     f"Cabang yang dipilih bukan milik perusahaan '{company.name}'."
+                )
+            allowed_branch_ids = self._visible_branch_ids(session, company.id)
+            if allowed_branch_ids is not None and not set(branch_ids).issubset(
+                allowed_branch_ids
+            ):
+                raise ValueError(
+                    "Anda tidak berwenang menugaskan cabang pada perusahaan "
+                    f"'{company.name}'."
                 )
             default_branch_id = assignment_data.default_branch_id
             if assignment_data.is_default:
@@ -658,6 +679,8 @@ class UserLogic(BaseLogic):
         self.state.error_message = ""
         self.state.success_message = ""
         try:
+            # Group mode (konsolidasi) bersifat read-only untuk semua penulisan.
+            self.require_writable()
             with get_db_session() as session:
                 operation(session)
         except ValueError as exc:
