@@ -45,25 +45,27 @@ class LocationOption:
     is_consolidated: bool = False
 
 
+@dataclass
 class AppMainState:
-    def __init__(self) -> None:
-        self.categories: List[AppCategory] = []
-        self.active_category_index: int = 0
-        self.active_module_index: int = 0
-        self.submenu_visible: bool = True
-        # False while the initial database connection is being warmed up.
-        self.ready: bool = False
-        # None until the login module authenticates a user; navigation stays
-        # locked while this is None.
-        self.current_user: Optional["User"] = None
-        self.location_options: List[LocationOption] = []
-        self.active_location_key: Optional[str] = None
-        self.location_error_message: str = ""
-        # Effective permissions for the current user in the active location.
-        # None means "not resolved yet"; an empty set means deny-all.
-        self.permissions: Optional["EffectivePermissions"] = None
-        # True shows the role dashboard instead of a module view.
-        self.show_dashboard: bool = True
+    """In-memory state of the application shell (UI-scoped data only)."""
+
+    categories: List[AppCategory] = field(default_factory=list)
+    active_category_index: int = 0
+    active_module_index: int = 0
+    submenu_visible: bool = True
+    # False while the initial database connection is being warmed up.
+    ready: bool = False
+    # None until the login module authenticates a user; navigation stays
+    # locked while this is None.
+    current_user: Optional["User"] = None
+    location_options: List[LocationOption] = field(default_factory=list)
+    active_location_key: Optional[str] = None
+    location_error_message: str = ""
+    # Effective permissions for the current user in the active location.
+    # None means "not resolved yet"; an empty set means deny-all.
+    permissions: Optional["EffectivePermissions"] = None
+    # True shows the role dashboard instead of a module view.
+    show_dashboard: bool = True
 
     @property
     def is_authenticated(self) -> bool:

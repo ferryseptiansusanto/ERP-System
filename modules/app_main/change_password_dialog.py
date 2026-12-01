@@ -10,14 +10,15 @@ from core.theme import AppColors
 class ChangePasswordDialog(ft.AlertDialog):
     """Self-service password change dialog for the signed-in user.
 
-    Validation lives in ``on_submit`` (the login logic); any ``ValueError`` it
-    raises is shown inline so the user can correct the form without reopening.
+    ``on_submit`` returns ``None`` when the password was changed, or the
+    message to display inline. Validation and database errors therefore arrive
+    through the same channel, and the dialog never inspects the logic's state.
     """
 
     def __init__(
         self,
         page: ft.Page,
-        on_submit: Callable[[str, str, str], None],
+        on_submit: Callable[[str, str, str], Optional[str]],
         on_success: Optional[Callable[[], None]] = None,
     ) -> None:
         self._page = page
@@ -93,14 +94,13 @@ class ChangePasswordDialog(ft.AlertDialog):
     # Events
     # ------------------------------------------------------------------
     def _submit(self, _event: ft.ControlEvent) -> None:
-        try:
-            self._on_submit(
-                self._current_field.value or "",
-                self._new_field.value or "",
-                self._confirm_field.value or "",
-            )
-        except ValueError as exc:
-            self._show_error(str(exc))
+        error = self._on_submit(
+            self._current_field.value or "",
+            self._new_field.value or "",
+            self._confirm_field.value or "",
+        )
+        if error:
+            self._show_error(error)
             return
 
         self._close()

@@ -1,8 +1,7 @@
 # ---- file: modules/master_data/warehouse/warehouse_view.py ----
 from __future__ import annotations
-from uuid import UUID
 
-from typing import List, Optional
+from typing import List
 
 import flet as ft
 
@@ -199,41 +198,20 @@ class WarehouseView(ft.Container):
             self.banner.visible = False
 
     # ------------------------------------------------------------------
-    # Option helpers
-    # ------------------------------------------------------------------
-    def _company_options(self) -> List[ft.dropdown.Option]:
-        options = [ft.dropdown.Option(key="", text="— Pilih Perusahaan —")]
-        options.extend(
-            ft.dropdown.Option(
-                key=str(company.id), text=f"{company.code} - {company.name}"
-            )
-            for company in self.state.companies
-        )
-        return options
-
-    @staticmethod
-    def _parse_optional_id(value: Optional[str]) -> Optional[UUID]:
-        return UUID(value) if value else None
-
-    # ------------------------------------------------------------------
     # Dialogs
     # ------------------------------------------------------------------
     def _open_create_dialog(self) -> None:
         code_field = ft.TextField(label="Kode", border=ft.OutlineInputBorder())
         name_field = ft.TextField(label="Nama", border=ft.OutlineInputBorder())
-        company_dropdown = ft.Dropdown(
-            label="Perusahaan",
-            options=self._company_options(),
-            border=ft.OutlineInputBorder(),
-        )
         active_switch = ft.Switch(label="Aktif", value=True)
         error_text = ft.Text("", color=AppColors.ERROR, size=12)
 
         def save(_: ft.ControlEvent) -> None:
+            # The owning company comes from the active context, never from the
+            # form, so no company selector is offered here.
             self.logic.create_warehouse(
                 code=code_field.value or "",
                 name=name_field.value or "",
-                company_id=self._parse_optional_id(company_dropdown.value),
                 is_active=active_switch.value,
             )
             if self.state.error_message:
@@ -252,7 +230,6 @@ class WarehouseView(ft.Container):
                 controls=[
                     code_field,
                     name_field,
-                    company_dropdown,
                     active_switch,
                     error_text,
                 ],
@@ -275,12 +252,6 @@ class WarehouseView(ft.Container):
         name_field = ft.TextField(
             label="Nama", value=warehouse.name, border=ft.OutlineInputBorder()
         )
-        company_dropdown = ft.Dropdown(
-            label="Perusahaan",
-            options=self._company_options(),
-            value=str(warehouse.company_id),
-            border=ft.OutlineInputBorder(),
-        )
         active_switch = ft.Switch(label="Aktif", value=warehouse.is_active)
         error_text = ft.Text("", color=AppColors.ERROR, size=12)
 
@@ -288,7 +259,6 @@ class WarehouseView(ft.Container):
             self.logic.update_warehouse(
                 warehouse_id=warehouse.id,
                 name=name_field.value or "",
-                company_id=self._parse_optional_id(company_dropdown.value),
                 is_active=active_switch.value,
             )
             if self.state.error_message:
@@ -306,8 +276,12 @@ class WarehouseView(ft.Container):
                 spacing=12,
                 controls=[
                     ft.Text(f"Kode: {warehouse.code}", size=12, color=AppColors.TEXT_MUTED),
+                    ft.Text(
+                        f"Perusahaan: {warehouse.company_name}",
+                        size=12,
+                        color=AppColors.TEXT_MUTED,
+                    ),
                     name_field,
-                    company_dropdown,
                     active_switch,
                     error_text,
                 ],

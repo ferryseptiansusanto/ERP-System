@@ -3,8 +3,8 @@ from __future__ import annotations
 import logging
 from typing import Callable, Optional
 
-from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.orm import joinedload
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from sqlalchemy.orm import Session, joinedload
 
 from core.database import get_db_session
 from core.security import hash_password, verify_password
@@ -101,39 +101,44 @@ class LoginLogic:
         current_password: str,
         new_password: str,
         confirm_password: str,
-    ) -> None:
+    ) -> Optional[str]:
         """Change the password of the signed-in user.
 
-        Raises:
-            ValueError: when the input is incomplete or the current password
-                does not match the stored hash.
+        The write goes through :meth:`_mutate`, so it shares the same
+        transaction/error-mapping contract as every other module's logic.
+
+        Returns:
+            ``None`` when the password was changed, otherwise the message that
+            explains why it was not (shown inline by the dialog).
         """
         user = self.state.authenticated_user
         if user is None:
-            raise ValueError("Sesi login tidak ditemukan. Silakan login kembali.")
+            return "Sesi login tidak ditemukan. Silakan login kembali."
 
         current_password = current_password or ""
         new_password = new_password or ""
         confirm_password = confirm_password or ""
 
         if not current_password or not new_password or not confirm_password:
-            raise ValueError("Semua kolom password wajib diisi.")
+            return "Semua kolom password wajib diisi."
         if new_password != confirm_password:
-            raise ValueError("Konfirmasi password baru tidak cocok.")
+            return "Konfirmasi password baru tidak cocok."
         if len(new_password) < MIN_PASSWORD_LENGTH:
-            raise ValueError(
-                f"Password baru minimal {MIN_PASSWORD_LENGTH} karakter."
-            )
+            return f"Password baru minimal {MIN_PASSWORD_LENGTH} karakter."
         if new_password == current_password:
-            raise ValueError("Password baru harus berbeda dari password lama.")
+            return "Password baru harus berbeda dari password lama."
 
-        with get_db_session() as session:
+        def mutate(session: Session) -> None:
             db_user = session.get(User, user.id)
             if db_user is None:
                 raise ValueError("User tidak ditemukan.")
             if not verify_password(current_password, db_user.hashed_password):
                 raise ValueError("Password saat ini salah.")
             db_user.hashed_password = hash_password(new_password)
+
+        if self._mutate(mutate, "Password berhasil diubah."):
+            return None
+        return self.state.error_message or "Password gagal diubah."
 
     def _authenticate(self, username: str, password: str) -> Optional[User]:
         with get_db_session() as session:
@@ -152,3 +157,44 @@ class LoginLogic:
             ):
                 return None
             return user
+
+    # ------------------------------------------------------------------
+    # Mutation wrapper (transaction + messaging)
+    # ------------------------------------------------------------------
+    def _mutate(
+        self, operation: Callable[[Session], None], success_message: str
+    ) -> bool:
+        """Run ``operation`` in one transaction and map errors to the state.
+
+        Same contract as the other ``*_logic.py`` wrappers (``10-architecture.md``).
+        The only difference: login has no collection to reload, so
+        :meth:`refresh` just repaints the form.
+
+        Returns:
+            ``True`` when the operation was committed, ``False`` otherwise.
+        """
+        self.state.error_message = ""
+        self.state.success_message = ""
+        try:
+            with get_db_session() as session:
+                operation(session)
+        except ValueError as exc:
+            self.state.error_message = str(exc)
+            logger.warning("Login operation rejected: %s", exc)
+        except IntegrityError as exc:
+            self.state.error_message = (
+                "Data duplikat atau melanggar aturan integritas."
+            )
+            logger.warning("Login operation integrity error: %s", exc)
+        except Exception:
+            logger.exception("Unexpected error during login operation")
+            self.state.error_message = "Terjadi kesalahan tak terduga."
+        else:
+            self.state.success_message = success_message
+        self.refresh()
+        return not self.state.error_message
+
+    def refresh(self) -> None:
+        """Repaint the login form (there is no list to reload)."""
+        if self.on_change:
+            self.on_change()

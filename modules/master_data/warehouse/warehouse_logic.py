@@ -3,40 +3,59 @@ from __future__ import annotations
 from uuid import UUID
 
 import logging
-from typing import Callable, List, Optional
+from typing import TYPE_CHECKING, Callable, List, Optional
 
 from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
+from core.access_scope import AccessScope
 from core.base_logic import BaseLogic
 from core.database import get_db_session
 from model.models import Company, Warehouse
 from modules.master_data.warehouse.warehouse_state import (
-    CompanyOption,
     WarehouseSnapshot,
     WarehouseState,
 )
+
+if TYPE_CHECKING:
+    from core.permissions import EffectivePermissions
 
 logger = logging.getLogger(__name__)
 
 
 class WarehouseLogic(BaseLogic):
-    """Business logic and data access for the Warehouse module."""
+    """Business logic and data access for the Warehouse module.
 
-    def __init__(self, state: WarehouseState, on_change: Callable[[], None]) -> None:
-        super().__init__(state, on_change)
+    Warehouses are company-level master data: every row belongs to exactly one
+    company, so reads are filtered with ``AccessScope.apply_company`` and
+    writes stamp the active company instead of accepting a company id from the
+    form.
+    """
+
+    module_id = "master_data_warehouse"
+
+    def __init__(
+        self,
+        state: WarehouseState,
+        on_change: Callable[[], None],
+        scope: Optional[AccessScope] = None,
+        permissions: Optional["EffectivePermissions"] = None,
+    ) -> None:
+        super().__init__(state, on_change, permissions=permissions)
+        # Explicit None check: an unrestricted scope is a valid value and must
+        # not be replaced by the deny-all default.
+        self.scope = scope if scope is not None else AccessScope.unresolved()
 
     # ------------------------------------------------------------------
     # Public API
     # ------------------------------------------------------------------
     def refresh(self) -> None:
-        """Load companies and warehouses from the database."""
+        """Load the warehouses visible in the active company."""
         self.state.is_loading = True
         self._notify()
         try:
             with get_db_session() as session:
-                self.state.companies = self._load_companies(session)
                 self.state.warehouses = self._load_warehouses(session)
         except Exception:
             logger.exception("Failed to load warehouse data")
@@ -54,18 +73,29 @@ class WarehouseLogic(BaseLogic):
         self,
         code: str,
         name: str,
-        company_id: Optional[UUID],
         is_active: bool,
+        company_id: Optional[UUID] = None,
     ) -> None:
+        """Create a warehouse inside the active company.
+
+        ``company_id`` only exists for scripts/tests that build the logic
+        without a scope. The UI never sends it: the owning company is resolved
+        from ``AccessScope``, never from a form field.
+        """
         code = code.strip()
         name = name.strip()
 
         def mutate(session: Session) -> None:
+            self._require("create")
+            self.scope.require_company("menyimpan gudang")
             if not code or not name:
                 raise ValueError("Kode dan nama gudang wajib diisi.")
-            if not company_id:
-                raise ValueError("Perusahaan wajib dipilih.")
-            if session.get(Company, company_id) is None:
+            resolved_company_id = (
+                self.scope.stamp_company().get("company_id") or company_id
+            )
+            if not resolved_company_id:
+                raise ValueError("Perusahaan aktif wajib dipilih.")
+            if session.get(Company, resolved_company_id) is None:
                 raise ValueError("Perusahaan tidak ditemukan.")
             if session.query(Warehouse).filter(Warehouse.code == code).first():
                 raise ValueError(f"Kode gudang '{code}' sudah digunakan.")
@@ -73,7 +103,7 @@ class WarehouseLogic(BaseLogic):
                 Warehouse(
                     code=code,
                     name=name,
-                    company_id=company_id,
+                    company_id=resolved_company_id,
                     is_active=is_active,
                 )
             )
@@ -84,27 +114,34 @@ class WarehouseLogic(BaseLogic):
         self,
         warehouse_id: Optional[UUID],
         name: str,
-        company_id: Optional[UUID],
         is_active: bool,
+        company_id: Optional[UUID] = None,
     ) -> None:
+        """Update a warehouse that belongs to the active company."""
         name = name.strip()
 
         def mutate(session: Session) -> None:
+            self._require("update")
+            self.scope.require_company("mengubah gudang")
             if not name:
                 raise ValueError("Nama gudang wajib diisi.")
-            if not company_id:
-                raise ValueError("Perusahaan wajib dipilih.")
-            if session.get(Company, company_id) is None:
-                raise ValueError("Perusahaan tidak ditemukan.")
             warehouse = self._get_warehouse(session, warehouse_id)
+            resolved_company_id = (
+                self.scope.stamp_company().get("company_id") or company_id
+            )
+            if not resolved_company_id:
+                raise ValueError("Perusahaan aktif wajib dipilih.")
+            if session.get(Company, resolved_company_id) is None:
+                raise ValueError("Perusahaan tidak ditemukan.")
             warehouse.name = name
-            warehouse.company_id = company_id
+            warehouse.company_id = resolved_company_id
             warehouse.is_active = is_active
 
         self._mutate(mutate, "Data gudang berhasil diperbarui.")
 
     def delete_warehouse(self, warehouse_id: UUID) -> None:
         def mutate(session: Session) -> None:
+            self._require("delete")
             warehouse = self._get_warehouse(session, warehouse_id)
             session.delete(warehouse)
 
@@ -115,6 +152,7 @@ class WarehouseLogic(BaseLogic):
     # ------------------------------------------------------------------
     def _load_warehouses(self, session: Session) -> List[WarehouseSnapshot]:
         query = session.query(Warehouse).options(joinedload(Warehouse.company))
+        query = self.scope.apply_company(query, Warehouse)
         search = self.state.search_query.strip()
         if search:
             like = f"%{search}%"
@@ -127,16 +165,17 @@ class WarehouseLogic(BaseLogic):
         warehouses = query.order_by(Warehouse.name).all()
         return [self._to_snapshot(warehouse) for warehouse in warehouses]
 
-    def _load_companies(self, session: Session) -> List[CompanyOption]:
-        companies = session.query(Company).order_by(Company.name).all()
-        return [
-            CompanyOption(id=company.id, code=company.code, name=company.name)
-            for company in companies
-        ]
-
     def _get_warehouse(self, session: Session, warehouse_id: UUID) -> Warehouse:
         warehouse = session.get(Warehouse, warehouse_id)
         if warehouse is None:
+            raise ValueError("Gudang tidak ditemukan.")
+        # Defence in depth: the list is already scoped, but a cached view could
+        # still hold an id that belongs to another company.
+        if (
+            not self.scope.is_unrestricted
+            and self.scope.company_id is not None
+            and warehouse.company_id != self.scope.company_id
+        ):
             raise ValueError("Gudang tidak ditemukan.")
         return warehouse
 

@@ -1,19 +1,27 @@
 # ---- file: modules/plugin_manager/plugin_view.py ----
+from __future__ import annotations
+
 import flet as ft
+
 from core.theme import AppColors
 from modules.plugin_manager.plugin_logic import PluginLogic
 
+
 class PluginView(ft.Row):
+    """Renders the plugin catalogue from ``PluginState`` only."""
+
     def __init__(self, logic: PluginLogic) -> None:
         super().__init__(expand=True, spacing=20)
         self.logic = logic
-        self.logic.on_change = self.render
 
-        # 1. Inisialisasi atribut text status terlebih dahulu (Tanpa walrus :=)
-        self.status_text = ft.Text("", size=12, color=AppColors.SUCCESS, weight=ft.FontWeight.W_500)
+        self.status_text = ft.Text(
+            "", size=12, color=AppColors.SUCCESS, weight=ft.FontWeight.W_500
+        )
 
         # Kontainer Daftar Modul (Panel Kanan/Utama)
-        self.plugin_list_column = ft.Column(expand=True, spacing=15, scroll=ft.ScrollMode.AUTO)
+        self.plugin_list_column = ft.Column(
+            expand=True, spacing=15, scroll=ft.ScrollMode.AUTO
+        )
 
         # Panel Kiri: Informasi / Pengaturan Plugin Manager
         left_panel = ft.Container(
@@ -35,7 +43,7 @@ class PluginView(ft.Row):
                     color=AppColors.TEXT_SECONDARY
                 ),
                 ft.Container(height=10),
-                self.status_text # 2. Gunakan atribut yang sudah dideklarasikan di sini
+                self.status_text
             ])
         )
 
@@ -53,20 +61,23 @@ class PluginView(ft.Row):
         self.render()
 
     def render(self) -> None:
-        # Update teks status
-        self.status_text.value = self.logic.state.status_message
+        state = self.logic.state
 
-        # Buat ulang daftar card plugin berdasarkan state
+        self.status_text.value = state.error_message or state.success_message
+        self.status_text.color = (
+            AppColors.ERROR if state.error_message else AppColors.SUCCESS
+        )
+
         cards = []
-        for plugin in self.logic.state.available_plugins:
-            is_installed = plugin["is_installed"]
-            
+        for plugin in state.plugins:
+            is_installed = plugin.is_installed
+
             action_button = ft.Button(
                 content="Uninstall" if is_installed else "Install",
                 color=AppColors.TEXT_ON_DARK,
                 bgcolor=AppColors.DANGER if is_installed else AppColors.SUCCESS_ACTION,
                 icon=ft.Icons.DELETE if is_installed else ft.Icons.DOWNLOAD,
-                on_click=lambda _, pid=plugin["id"], inst=is_installed: 
+                on_click=lambda _, pid=plugin.id, inst=is_installed:
                     self.logic.uninstall_plugin(pid) if inst else self.logic.install_plugin(pid)
             )
 
@@ -78,15 +89,15 @@ class PluginView(ft.Row):
                 content=ft.Row([
                     ft.Column([
                         ft.Row([
-                            ft.Text(plugin["name"], size=14, weight=ft.FontWeight.BOLD),
+                            ft.Text(plugin.name, size=14, weight=ft.FontWeight.BOLD),
                             ft.Container(
-                                content=ft.Text(f"v{plugin['version']}", size=10, color=AppColors.PRIMARY_TEXT_ON_LIGHT),
+                                content=ft.Text(f"v{plugin.version}", size=10, color=AppColors.PRIMARY_TEXT_ON_LIGHT),
                                 bgcolor=AppColors.PRIMARY_LIGHT,
                                 padding=ft.Padding.symmetric(horizontal=6, vertical=2),
                                 border_radius=4
                             )
                         ], spacing=10),
-                        ft.Text(plugin["description"], size=12, color=AppColors.TEXT_MUTED),
+                        ft.Text(plugin.description, size=12, color=AppColors.TEXT_MUTED),
                     ], expand=True, spacing=5),
                     action_button
                 ], alignment=ft.MainAxisAlignment.SPACE_BETWEEN)

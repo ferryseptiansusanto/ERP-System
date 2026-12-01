@@ -130,6 +130,10 @@ class RoleLogic(BaseLogic):
         self._notify()
         try:
             with get_db_session() as session:
+                # Seeding idempotent (INSERT hanya bila belum ada) yang wajib
+                # jalan sebelum SELECT di bawah. Sengaja TIDAK lewat _mutate():
+                # wrapper itu membuka sesi sendiri lalu memanggil refresh(),
+                # sehingga seeding di sini akan rekursif dan memakai dua sesi.
                 seed_default_roles(session)
                 seed_permissions(session)
                 seed_default_role_permissions(session)

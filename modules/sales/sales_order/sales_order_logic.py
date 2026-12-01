@@ -184,7 +184,7 @@ class SalesOrderLogic(BaseLogic):
     def _load_warehouses(self, session: Session) -> List[WarehouseOption]:
         return [
             WarehouseOption(id=warehouse.id, code=warehouse.code, name=warehouse.name)
-            for warehouse in load_warehouses(session)
+            for warehouse in load_warehouses(session, self.scope)
         ]
 
     def _get_order(self, session: Session, order_id: UUID) -> SalesOrder:

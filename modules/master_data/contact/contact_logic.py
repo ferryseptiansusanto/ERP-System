@@ -3,8 +3,7 @@ from __future__ import annotations
 from uuid import UUID
 
 import logging
-from decimal import Decimal, InvalidOperation
-from typing import Callable, List, Optional
+from typing import TYPE_CHECKING, Callable, List, Optional
 
 from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
@@ -12,8 +11,12 @@ from sqlalchemy.orm import Session
 
 from core.base_logic import BaseLogic
 from core.database import get_db_session
+from core.parsing import parse_decimal, parse_int
 from model.models import Partner
 from modules.master_data.contact.contact_state import ContactSnapshot, ContactState
+
+if TYPE_CHECKING:
+    from core.permissions import EffectivePermissions
 
 logger = logging.getLogger(__name__)
 
@@ -21,8 +24,15 @@ logger = logging.getLogger(__name__)
 class ContactLogic(BaseLogic):
     """Business logic and data access for the Contact (Customer & Vendor) module."""
 
-    def __init__(self, state: ContactState, on_change: Callable[[], None]) -> None:
-        super().__init__(state, on_change)
+    module_id = "master_data_contact"
+
+    def __init__(
+        self,
+        state: ContactState,
+        on_change: Callable[[], None],
+        permissions: Optional["EffectivePermissions"] = None,
+    ) -> None:
+        super().__init__(state, on_change, permissions=permissions)
 
     # ------------------------------------------------------------------
     # Public API
@@ -73,6 +83,7 @@ class ContactLogic(BaseLogic):
         address = address.strip()
 
         def mutate(session: Session) -> None:
+            self._require("create")
             if not code or not name:
                 raise ValueError("Kode dan nama kontak wajib diisi.")
             if not is_customer and not is_vendor:
@@ -89,10 +100,10 @@ class ContactLogic(BaseLogic):
                     email=email or None,
                     phone=phone or None,
                     address=address or None,
-                    payment_term_days=self._parse_int(
+                    payment_term_days=parse_int(
                         payment_term_days, "Termin pembayaran"
                     ),
-                    credit_limit=self._parse_decimal(credit_limit, "Limit kredit"),
+                    credit_limit=parse_decimal(credit_limit, "Limit kredit"),
                     is_active=is_active,
                 )
             )
@@ -120,6 +131,7 @@ class ContactLogic(BaseLogic):
         address = address.strip()
 
         def mutate(session: Session) -> None:
+            self._require("update")
             if not name:
                 raise ValueError("Nama kontak wajib diisi.")
             if not is_customer and not is_vendor:
@@ -132,16 +144,17 @@ class ContactLogic(BaseLogic):
             contact.email = email or None
             contact.phone = phone or None
             contact.address = address or None
-            contact.payment_term_days = self._parse_int(
+            contact.payment_term_days = parse_int(
                 payment_term_days, "Termin pembayaran"
             )
-            contact.credit_limit = self._parse_decimal(credit_limit, "Limit kredit")
+            contact.credit_limit = parse_decimal(credit_limit, "Limit kredit")
             contact.is_active = is_active
 
         self._mutate(mutate, "Data kontak berhasil diperbarui.")
 
     def delete_contact(self, contact_id: UUID) -> None:
         def mutate(session: Session) -> None:
+            self._require("delete")
             contact = self._get_contact(session, contact_id)
             session.delete(contact)
 
@@ -196,26 +209,6 @@ class ContactLogic(BaseLogic):
             credit_limit=contact.credit_limit,
             is_active=contact.is_active,
         )
-
-    @staticmethod
-    def _parse_decimal(value: str, field_label: str) -> Decimal:
-        raw = (value or "").strip().replace(",", "")
-        if raw == "":
-            return Decimal("0")
-        try:
-            return Decimal(raw)
-        except (InvalidOperation, ValueError) as exc:
-            raise ValueError(f"{field_label} harus berupa angka yang valid.") from exc
-
-    @staticmethod
-    def _parse_int(value: str, field_label: str) -> int:
-        raw = (value or "").strip()
-        if raw == "":
-            return 0
-        try:
-            return int(raw)
-        except ValueError as exc:
-            raise ValueError(f"{field_label} harus berupa bilangan bulat.") from exc
 
     # ------------------------------------------------------------------
     # Mutation wrapper (transaction + messaging)

@@ -11,9 +11,9 @@ from alembic import context
 # 1. Tambahkan root proyek ke sys.path agar folder 'model' bisa di-import
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-# 2. Muat .env dan import Base dari model/models.py
+# 2. Muat .env dan import Base dari package model (barrel)
 load_dotenv()
-from model.models import Base  # noqa: E402
+from model import Base  # noqa: E402
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.

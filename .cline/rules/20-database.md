@@ -1,6 +1,3 @@
----
-disabled: true
----
 # 20 — Database: SQLAlchemy 2.0, Sessions, Scoping, and Alembic
 
 ## Locked technical decisions

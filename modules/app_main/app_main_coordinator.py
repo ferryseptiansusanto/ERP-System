@@ -7,7 +7,8 @@ from typing import Dict, List
 
 import flet as ft
 
-from core.access_scope import AccessScope, scope_from_location
+from core.access_scope import AccessScope
+from core.context import AppContext, context_manager
 from core.database import get_db_session, warm_up_database
 from core.module_catalog import MODULE_BY_ID
 from core.permissions import resolve_permissions
@@ -553,6 +554,7 @@ class AppMainCoordinator:
         self._last_viewed_id = None
         self._dashboard_view = None
         self._dashboard_coordinator = None
+        context_manager.clear()
 
         self.logic.logout()
 
@@ -776,8 +778,20 @@ class AppMainCoordinator:
         ]
 
     def _current_scope(self) -> AccessScope:
-        """Return the data scope for the location currently selected."""
-        return scope_from_location(self.state.active_location)
+        """Publish the active context and return its data scope.
+
+        ``AppMainState.active_location`` holds the user's selection; the
+        canonical context object and its scope resolution live in
+        ``core.context``/``core.access_scope`` so logic code never has to
+        inspect UI state.
+        """
+        user = self.logic.state.current_user
+        context = AppContext.from_location(
+            self.state.active_location,
+            user_id=user.id if user is not None else None,
+        )
+        context_manager.set(context)
+        return context.to_scope()
 
     def _spec(
         self,

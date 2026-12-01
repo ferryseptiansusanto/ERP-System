@@ -252,11 +252,10 @@ class UserView(ft.Container):
         self._open_user_editor(user)
 
     def _open_user_editor(self, user: Optional[UserItem] = None) -> None:
-        try:
-            editor_data = self.logic.load_editor_data(user.id if user else None)
-        except Exception as exc:
-            self.state.error_message = str(exc) or "Gagal memuat data penugasan."
-            self.render()
+        # The logic maps failures to ``state.error_message``; the view only
+        # renders, it never writes state nor catches database errors.
+        editor_data = self.logic.open_editor(user.id if user else None)
+        if editor_data is None:
             return
 
         username_field = ft.TextField(

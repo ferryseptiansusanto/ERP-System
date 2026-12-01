@@ -152,7 +152,10 @@ MODULES: Tuple[ModulePermissionSpec, ...] = (
     ),
     # System
     ModulePermissionSpec(
-        "plugin_manager", "Plugin Manager", "system", "System"
+        "plugin_manager", "Plugin Manager", "system", "System",
+        # The plugin catalogue is still in memory: the UI can list plugins
+        # (view) and toggle them (update), so only those two actions apply.
+        actions=("view", "update"),
     ),
     ModulePermissionSpec(
         "user_manager", "Manajemen User", "system", "System"

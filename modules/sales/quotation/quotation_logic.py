@@ -186,7 +186,7 @@ class QuotationLogic(BaseLogic):
     def _load_warehouses(self, session: Session) -> List[WarehouseOption]:
         return [
             WarehouseOption(id=warehouse.id, code=warehouse.code, name=warehouse.name)
-            for warehouse in load_warehouses(session)
+            for warehouse in load_warehouses(session, self.scope)
         ]
 
     def _get_quotation(self, session: Session, quotation_id: UUID) -> Quotation:

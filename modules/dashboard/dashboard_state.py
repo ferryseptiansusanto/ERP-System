@@ -39,18 +39,18 @@ class DashboardSection:
     empty_message: str = "Belum ada data."
 
 
+@dataclass
 class DashboardState:
-    """In-memory state of the landing dashboard."""
+    """In-memory state of the landing dashboard (UI-scoped data only)."""
 
-    def __init__(self) -> None:
-        self.role_code: str = "default"
-        self.role_name: str = ""
-        self.user_name: str = ""
-        self.title: str = "Dashboard"
-        self.subtitle: str = ""
-        self.greeting: str = ""
-        self.metrics: List[DashboardMetric] = []
-        self.actions: List[DashboardAction] = []
-        self.sections: List[DashboardSection] = []
-        self.is_loading: bool = False
-        self.error_message: str = ""
+    role_code: str = "default"
+    role_name: str = ""
+    user_name: str = ""
+    title: str = "Dashboard"
+    subtitle: str = ""
+    greeting: str = ""
+    metrics: List[DashboardMetric] = field(default_factory=list)
+    actions: List[DashboardAction] = field(default_factory=list)
+    sections: List[DashboardSection] = field(default_factory=list)
+    is_loading: bool = False
+    error_message: str = ""

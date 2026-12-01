@@ -1,5 +1,9 @@
 # ---- file: core/event_bus.py ----
+import logging
 from typing import Callable, Dict, List, Any
+
+logger = logging.getLogger(__name__)
+
 
 class EventBus:
     _instance = None
@@ -29,8 +33,8 @@ class EventBus:
             for callback in self._subscribers[event_name]:
                 try:
                     callback(data)
-                except Exception as e:
-                    print(f"Error handling event '{event_name}': {e}")
+                except Exception:
+                    logger.exception("Error handling event %r", event_name)
 
 # Global instance yang bisa di-import dari mana saja
 event_bus = EventBus()

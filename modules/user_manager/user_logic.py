@@ -235,6 +235,8 @@ class UserLogic(BaseLogic):
         self._notify()
         try:
             with get_db_session() as session:
+                # Bootstrap idempotent sebelum SELECT; lihat catatan di
+                # RoleLogic.refresh() — sengaja tidak lewat _mutate().
                 seed_default_roles(session)
                 seed_permissions(session)
                 self.state.roles = self._load_roles(session)
@@ -254,6 +256,9 @@ class UserLogic(BaseLogic):
     def load_editor_data(self, user_id: Optional[UUID] = None) -> UserEditorData:
         """Load assignment catalogs and any existing data for the editor."""
         with get_db_session() as session:
+            # Katalog izin harus lengkap sebelum editor assignment dibangun.
+            # Seeding idempotent ini berbagi sesi dengan pembacaan di bawah dan
+            # sengaja tidak lewat _mutate() (lihat RoleLogic.refresh()).
             seed_permissions(session)
             assignments: List[AssignmentData] = []
             overrides: List[PermissionOverrideData] = []
@@ -344,6 +349,26 @@ class UserLogic(BaseLogic):
                 assignments=assignments,
                 permission_overrides=overrides,
             )
+
+    def open_editor(
+        self, user_id: Optional[UUID] = None
+    ) -> Optional[UserEditorData]:
+        """Return the editor payload for the view.
+
+        Views render from the state and never catch exceptions or write to it
+        (``10-architecture.md``), so failures are mapped to
+        ``state.error_message`` here. ``None`` means "nothing to open".
+        """
+        self.state.error_message = ""
+        try:
+            return self.load_editor_data(user_id)
+        except ValueError as exc:
+            self.state.error_message = str(exc)
+        except Exception:
+            logger.exception("Failed to load user editor data")
+            self.state.error_message = "Gagal memuat data penugasan."
+        self._notify()
+        return None
 
     def create_user(
         self,

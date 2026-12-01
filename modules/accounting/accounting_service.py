@@ -2,13 +2,16 @@
 from __future__ import annotations
 from uuid import UUID
 
-from datetime import date, datetime
-from decimal import Decimal, InvalidOperation
+from datetime import date
 from typing import List, Optional
 
 from sqlalchemy.orm import Session, joinedload
 
 from core.access_scope import AccessScope
+
+# ``parse_date``/``parse_decimal`` live in ``core.parsing`` so every module
+# shares one implementation; they stay importable from here for convenience.
+from core.parsing import parse_date, parse_decimal
 from model.models import (
     AccountType,
     ChartOfAccounts,
@@ -16,28 +19,6 @@ from model.models import (
     JournalEntry,
     JournalEntryLine,
 )
-
-
-def parse_decimal(value: str, field_label: str) -> Decimal:
-    """Parse a user-supplied decimal string, defaulting empty input to zero."""
-    raw = (value or "").strip().replace(",", "")
-    if raw == "":
-        return Decimal("0")
-    try:
-        return Decimal(raw)
-    except (InvalidOperation, ValueError) as exc:
-        raise ValueError(f"{field_label} harus berupa angka yang valid.") from exc
-
-
-def parse_date(value: str) -> date:
-    """Parse a YYYY-MM-DD date string, defaulting empty input to today."""
-    raw = (value or "").strip()
-    if not raw:
-        return date.today()
-    try:
-        return datetime.strptime(raw, "%Y-%m-%d").date()
-    except ValueError as exc:
-        raise ValueError("Tanggal harus dalam format YYYY-MM-DD.") from exc
 
 
 def get_account_balance(

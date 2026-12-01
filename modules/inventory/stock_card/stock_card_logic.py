@@ -121,7 +121,9 @@ class StockCardLogic(BaseLogic):
         ]
 
     def _load_warehouses(self, session: Session) -> List[WarehouseOption]:
-        warehouses = session.query(Warehouse).order_by(Warehouse.name).all()
+        query = session.query(Warehouse).order_by(Warehouse.name)
+        query = self.scope.apply_company(query, Warehouse)
+        warehouses = query.all()
         return [
             WarehouseOption(id=warehouse.id, code=warehouse.code, name=warehouse.name)
             for warehouse in warehouses

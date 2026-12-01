@@ -3,8 +3,7 @@ from __future__ import annotations
 from uuid import UUID
 
 import logging
-from decimal import Decimal, InvalidOperation
-from typing import Callable, List, Optional
+from typing import TYPE_CHECKING, Callable, List, Optional
 
 from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
@@ -12,6 +11,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from core.base_logic import BaseLogic
 from core.database import get_db_session
+from core.parsing import parse_decimal
 from model.models import Product, ProductCategory, UnitOfMeasure
 from modules.master_data.product.product_state import (
     CategoryOption,
@@ -20,14 +20,24 @@ from modules.master_data.product.product_state import (
     UomOption,
 )
 
+if TYPE_CHECKING:
+    from core.permissions import EffectivePermissions
+
 logger = logging.getLogger(__name__)
 
 
 class ProductLogic(BaseLogic):
     """Business logic and data access for the Product module."""
 
-    def __init__(self, state: ProductState, on_change: Callable[[], None]) -> None:
-        super().__init__(state, on_change)
+    module_id = "master_data_product"
+
+    def __init__(
+        self,
+        state: ProductState,
+        on_change: Callable[[], None],
+        permissions: Optional["EffectivePermissions"] = None,
+    ) -> None:
+        super().__init__(state, on_change, permissions=permissions)
 
     # ------------------------------------------------------------------
     # Public API
@@ -71,10 +81,11 @@ class ProductLogic(BaseLogic):
         description = description.strip()
 
         def mutate(session: Session) -> None:
+            self._require("create")
             if not sku or not name:
                 raise ValueError("SKU dan nama produk wajib diisi.")
-            cost = self._parse_decimal(standard_cost, "Harga pokok")
-            price = self._parse_decimal(sale_price, "Harga jual")
+            cost = parse_decimal(standard_cost, "Harga pokok")
+            price = parse_decimal(sale_price, "Harga jual")
             if session.query(Product).filter(Product.sku == sku).first():
                 raise ValueError(f"SKU '{sku}' sudah digunakan.")
             session.add(
@@ -111,10 +122,11 @@ class ProductLogic(BaseLogic):
         description = description.strip()
 
         def mutate(session: Session) -> None:
+            self._require("update")
             if not name:
                 raise ValueError("Nama produk wajib diisi.")
-            cost = self._parse_decimal(standard_cost, "Harga pokok")
-            price = self._parse_decimal(sale_price, "Harga jual")
+            cost = parse_decimal(standard_cost, "Harga pokok")
+            price = parse_decimal(sale_price, "Harga jual")
             product = self._get_product(session, product_id)
             product.name = name
             product.description = description or None
@@ -130,6 +142,7 @@ class ProductLogic(BaseLogic):
 
     def delete_product(self, product_id: UUID) -> None:
         def mutate(session: Session) -> None:
+            self._require("delete")
             product = self._get_product(session, product_id)
             session.delete(product)
 
@@ -191,16 +204,6 @@ class ProductLogic(BaseLogic):
             sale_price=product.sale_price,
             is_active=product.is_active,
         )
-
-    @staticmethod
-    def _parse_decimal(value: str, field_label: str) -> Decimal:
-        raw = (value or "").strip().replace(",", "")
-        if raw == "":
-            return Decimal("0")
-        try:
-            return Decimal(raw)
-        except (InvalidOperation, ValueError) as exc:
-            raise ValueError(f"{field_label} harus berupa angka yang valid.") from exc
 
     # ------------------------------------------------------------------
     # Mutation wrapper (transaction + messaging)

@@ -13,6 +13,7 @@ class LoginState:
     remember_me: bool = False
     is_loading: bool = False
     error_message: str = ""
+    success_message: str = ""
     authenticated_user: Optional[User] = None
     # Plain strings captured while the DB session is open, so the shell can
     # show them without touching a detached ORM instance.

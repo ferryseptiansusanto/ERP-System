@@ -3,8 +3,7 @@ from __future__ import annotations
 from uuid import UUID
 
 import logging
-from datetime import date, datetime
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from typing import TYPE_CHECKING
 from typing import Callable, List, Tuple, Optional
 
@@ -15,6 +14,7 @@ from sqlalchemy.orm import Session, joinedload
 from core.access_scope import AccessScope
 from core.base_logic import BaseLogic
 from core.database import get_db_session
+from core.parsing import parse_date, parse_decimal
 from model.models import (
     DocumentStatus,
     Product,
@@ -103,7 +103,7 @@ class StockOpnameLogic(BaseLogic):
             if session.query(StockOpname).filter(StockOpname.code == code).first():
                 raise ValueError(f"Nomor dokumen '{code}' sudah digunakan.")
 
-            parsed_date = self._parse_date(opname_date)
+            parsed_date = parse_date(opname_date)
             parsed_lines = self._parse_lines(session, warehouse_id, lines)
 
             opname = StockOpname(
@@ -197,7 +197,9 @@ class StockOpnameLogic(BaseLogic):
         ]
 
     def _load_warehouses(self, session: Session) -> List[WarehouseOption]:
-        warehouses = session.query(Warehouse).order_by(Warehouse.name).all()
+        query = session.query(Warehouse).order_by(Warehouse.name)
+        query = self.scope.apply_company(query, Warehouse)
+        warehouses = query.all()
         return [
             WarehouseOption(id=warehouse.id, code=warehouse.code, name=warehouse.name)
             for warehouse in warehouses
@@ -225,7 +227,7 @@ class StockOpnameLogic(BaseLogic):
                 raise ValueError("Produk pada baris opname wajib dipilih.")
             if session.get(Product, product_id) is None:
                 raise ValueError("Salah satu produk tidak ditemukan.")
-            actual = self._parse_decimal(raw_actual, "Kuantitas aktual")
+            actual = parse_decimal(raw_actual, "Kuantitas aktual")
             system = get_on_hand(session, product_id, warehouse_id)
             parsed.append((product_id, system, actual))
         return parsed
@@ -248,26 +250,6 @@ class StockOpnameLogic(BaseLogic):
             note=opname.note or "",
             lines_summary="; ".join(summaries),
         )
-
-    @staticmethod
-    def _parse_decimal(value: str, field_label: str) -> Decimal:
-        raw = (value or "").strip().replace(",", "")
-        if raw == "":
-            return Decimal("0")
-        try:
-            return Decimal(raw)
-        except (InvalidOperation, ValueError) as exc:
-            raise ValueError(f"{field_label} harus berupa angka yang valid.") from exc
-
-    @staticmethod
-    def _parse_date(value: str) -> date:
-        raw = (value or "").strip()
-        if not raw:
-            return date.today()
-        try:
-            return datetime.strptime(raw, "%Y-%m-%d").date()
-        except ValueError as exc:
-            raise ValueError("Tanggal harus dalam format YYYY-MM-DD.") from exc
 
     # ------------------------------------------------------------------
     # Mutation wrapper (transaction + messaging)

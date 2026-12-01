@@ -606,9 +606,9 @@ class CompanyLogic(BaseLogic):
                 "Perusahaan masih digunakan atau melanggar aturan integritas."
             )
             logger.warning("Company operation integrity error: %s", exc)
-        except SQLAlchemyError:
-            logger.exception("Database error during company operation")
-            self.state.error_message = "Terjadi kesalahan saat menyimpan data."
+        except Exception:
+            logger.exception("Unexpected error during company operation")
+            self.state.error_message = "Terjadi kesalahan tak terduga."
         else:
             self.state.success_message = success_message
         self.refresh()

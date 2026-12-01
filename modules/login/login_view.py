@@ -140,11 +140,6 @@ class LoginView(ft.Container):
 
         self.render()
 
-    def update_from_state(self, state: LoginState) -> None:
-        """Apply the latest login state and refresh the form."""
-        self.state = state
-        self.render()
-
     def _show_recovery_dialog(self, kind: str) -> None:
         """Explain how to recover the username or password."""
         page = self.page

@@ -1,30 +1,27 @@
 # ---- file: modules/plugin_manager/plugin_state.py ----
-from typing import Dict, List, Any
+from __future__ import annotations
 
+from dataclasses import dataclass, field
+from typing import List
+
+
+@dataclass(frozen=True)
+class PluginSnapshot:
+    """One plugin entry rendered by the Plugin Manager."""
+
+    id: str
+    name: str
+    description: str
+    version: str
+    is_installed: bool = False
+
+
+@dataclass
 class PluginState:
-    def __init__(self) -> None:
-        # Daftar semua modul yang tersedia di sistem beserta status is_installed-nya
-        self.available_plugins: List[Dict[str, Any]] = [
-            {
-                "id": "accounting",
-                "name": "Accounting & Finance",
-                "description": "Modul akuntansi lengkap dengan COA dan Jurnal Umum.",
-                "version": "1.0.0",
-                "is_installed": True
-            },
-            {
-                "id": "inventory",
-                "name": "Inventory Management",
-                "description": "Pengelolaan stok barang, gudang, dan mutasi barang.",
-                "version": "1.1.0",
-                "is_installed": False
-            },
-            {
-                "id": "pos",
-                "name": "Point of Sales (POS)",
-                "description": "Modul kasir dan penjualan ritel cepat.",
-                "version": "2.0.0",
-                "is_installed": False
-            }
-        ]
-        self.status_message: str = ""
+    """In-memory state for the Plugin Manager module (UI-scoped data only)."""
+
+    plugins: List[PluginSnapshot] = field(default_factory=list)
+    status_message: str = ""
+    is_loading: bool = False
+    error_message: str = ""
+    success_message: str = ""

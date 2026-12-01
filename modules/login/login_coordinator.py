@@ -1,3 +1,4 @@
+# ---- file: modules/login/login_coordinator.py ----
 from typing import Callable, Optional
 import flet as ft
 from core.base_module import BaseModule
@@ -23,6 +24,7 @@ class LoginCoordinator(BaseModule):
         )
         self.view = LoginView(state=self.state, logic=self.logic)
 
+    @property
     def module_id(self) -> str:
         return "login"
 
@@ -38,10 +40,9 @@ class LoginCoordinator(BaseModule):
         return self.view
 
     def _on_state_change(self) -> None:
-        # Sync the view with the updated state and refresh the Flet page
-        if hasattr(self.view, "update_from_state"):
-            self.view.update_from_state(self.state)
-        self.page.update()
+        # The view exposes ``render()``: forwarding state through it keeps the
+        # unidirectional flow described in ``10-architecture.md``.
+        self.view.render()
 
     def _on_login_success(self, user: User) -> None:
         if self._external_on_login_success:

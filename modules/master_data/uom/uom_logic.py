@@ -3,8 +3,8 @@ from __future__ import annotations
 from uuid import UUID
 
 import logging
-from decimal import Decimal, InvalidOperation
-from typing import Callable, List, Optional
+from decimal import Decimal
+from typing import TYPE_CHECKING, Callable, List, Optional
 
 from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
@@ -12,8 +12,12 @@ from sqlalchemy.orm import Session
 
 from core.base_logic import BaseLogic
 from core.database import get_db_session
+from core.parsing import parse_decimal
 from model.models import UnitOfMeasure
 from modules.master_data.uom.uom_state import UomSnapshot, UomState
+
+if TYPE_CHECKING:
+    from core.permissions import EffectivePermissions
 
 logger = logging.getLogger(__name__)
 
@@ -21,8 +25,15 @@ logger = logging.getLogger(__name__)
 class UomLogic(BaseLogic):
     """Business logic and data access for the Unit of Measure module."""
 
-    def __init__(self, state: UomState, on_change: Callable[[], None]) -> None:
-        super().__init__(state, on_change)
+    module_id = "master_data_uom"
+
+    def __init__(
+        self,
+        state: UomState,
+        on_change: Callable[[], None],
+        permissions: Optional["EffectivePermissions"] = None,
+    ) -> None:
+        super().__init__(state, on_change, permissions=permissions)
 
     # ------------------------------------------------------------------
     # Public API
@@ -57,9 +68,12 @@ class UomLogic(BaseLogic):
         name = name.strip()
 
         def mutate(session: Session) -> None:
+            self._require("create")
             if not code or not name:
                 raise ValueError("Kode dan nama satuan wajib diisi.")
-            ratio = self._parse_decimal(ratio_to_base, "Rasio ke satuan dasar")
+            ratio = parse_decimal(
+                ratio_to_base, "Rasio ke satuan dasar", Decimal("1")
+            )
             if session.query(UnitOfMeasure).filter(UnitOfMeasure.code == code).first():
                 raise ValueError(f"Kode satuan '{code}' sudah digunakan.")
             session.add(
@@ -83,9 +97,12 @@ class UomLogic(BaseLogic):
         name = name.strip()
 
         def mutate(session: Session) -> None:
+            self._require("update")
             if not name:
                 raise ValueError("Nama satuan wajib diisi.")
-            ratio = self._parse_decimal(ratio_to_base, "Rasio ke satuan dasar")
+            ratio = parse_decimal(
+                ratio_to_base, "Rasio ke satuan dasar", Decimal("1")
+            )
             uom = self._get_uom(session, uom_id)
             uom.name = name
             uom.ratio_to_base = ratio
@@ -95,6 +112,7 @@ class UomLogic(BaseLogic):
 
     def delete_uom(self, uom_id: UUID) -> None:
         def mutate(session: Session) -> None:
+            self._require("delete")
             uom = self._get_uom(session, uom_id)
             if uom.products:
                 raise ValueError(
@@ -136,16 +154,6 @@ class UomLogic(BaseLogic):
             ratio_to_base=uom.ratio_to_base,
             is_active=uom.is_active,
         )
-
-    @staticmethod
-    def _parse_decimal(value: str, field_label: str) -> Decimal:
-        raw = (value or "").strip().replace(",", "")
-        if raw == "":
-            return Decimal("1")
-        try:
-            return Decimal(raw)
-        except (InvalidOperation, ValueError) as exc:
-            raise ValueError(f"{field_label} harus berupa angka yang valid.") from exc
 
     # ------------------------------------------------------------------
     # Mutation wrapper (transaction + messaging)

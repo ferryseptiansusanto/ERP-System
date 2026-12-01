@@ -120,6 +120,21 @@ class AccessScope:
             or_(model.company_id == self.company_id, model.company_id.is_(None))
         )
 
+    def apply_company(self, query: Any, model: Any) -> Any:
+        """Filter to the active company only, ignoring the branch dimension.
+
+        Used by company-level master data whose rows always belong to exactly
+        one company and carry no branch of their own (e.g. warehouses). It is
+        the read counterpart of :meth:`stamp_company`.
+        """
+        if self.is_unrestricted:
+            return query
+        if self.company_id is None:
+            # A consolidated group view keeps every company; anything else
+            # without a company must match nothing rather than everything.
+            return query if self.is_consolidated else query.filter(false())
+        return query.filter(model.company_id == self.company_id)
+
     def stamp(self) -> Dict[str, Optional[UUID]]:
         """Return the ``company_id``/``branch_id`` values for a new row."""
         if self.is_unrestricted:
@@ -169,17 +184,10 @@ def scope_from_location(location: Any) -> AccessScope:
     """Build a scope from an ``AppMainState`` ``LocationOption``.
 
     Kept here (not in ``modules/app_main``) so logic modules can build a scope
-    without importing the UI layer.
+    without importing the UI layer. The mapping itself lives in
+    :meth:`core.context.AppContext.to_scope` so it is defined exactly once;
+    ``core.context`` imports this module, hence the local import below.
     """
-    if location is None:
-        return AccessScope.deny_all()
-    company_id = getattr(location, "company_id", None)
-    branch_id = getattr(location, "branch_id", None)
-    consolidated = bool(getattr(location, "is_consolidated", False))
-    if branch_id is not None:
-        return AccessScope.for_branch(company_id, branch_id)
-    if company_id is not None:
-        return AccessScope.for_company(company_id)
-    if consolidated:
-        return AccessScope.for_all_companies()
-    return AccessScope.deny_all()
+    from core.context import AppContext
+
+    return AppContext.from_location(location).to_scope()

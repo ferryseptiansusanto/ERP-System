@@ -3,7 +3,7 @@ from __future__ import annotations
 from uuid import UUID
 
 import logging
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from typing import TYPE_CHECKING
 from typing import Callable, List, Optional, Tuple
 
@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session, joinedload
 from core.access_scope import AccessScope
 from core.base_logic import BaseLogic
 from core.database import get_db_session
+from core.parsing import parse_decimal
 from model.models import (
     DocumentStatus,
     Product,
@@ -188,7 +189,9 @@ class StockMoveLogic(BaseLogic):
         ]
 
     def _load_warehouses(self, session: Session) -> List[WarehouseOption]:
-        warehouses = session.query(Warehouse).order_by(Warehouse.name).all()
+        query = session.query(Warehouse).order_by(Warehouse.name)
+        query = self.scope.apply_company(query, Warehouse)
+        warehouses = query.all()
         return [
             WarehouseOption(id=warehouse.id, code=warehouse.code, name=warehouse.name)
             for warehouse in warehouses
@@ -213,7 +216,7 @@ class StockMoveLogic(BaseLogic):
                 raise ValueError("Produk pada baris mutasi wajib dipilih.")
             if session.get(Product, product_id) is None:
                 raise ValueError("Salah satu produk tidak ditemukan.")
-            quantity = self._parse_decimal(raw_quantity, "Kuantitas")
+            quantity = parse_decimal(raw_quantity, "Kuantitas")
             if quantity <= 0:
                 raise ValueError("Kuantitas harus lebih besar dari nol.")
             parsed.append((product_id, quantity))
@@ -239,16 +242,6 @@ class StockMoveLogic(BaseLogic):
             note=move.note or "",
             lines_summary=", ".join(summaries),
         )
-
-    @staticmethod
-    def _parse_decimal(value: str, field_label: str) -> Decimal:
-        raw = (value or "").strip().replace(",", "")
-        if raw == "":
-            return Decimal("0")
-        try:
-            return Decimal(raw)
-        except (InvalidOperation, ValueError) as exc:
-            raise ValueError(f"{field_label} harus berupa angka yang valid.") from exc
 
     # ------------------------------------------------------------------
     # Mutation wrapper (transaction + messaging)
