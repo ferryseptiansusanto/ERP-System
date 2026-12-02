@@ -150,6 +150,19 @@ MODULES: Tuple[ModulePermissionSpec, ...] = (
         "accounting_financial_report", "Laporan Keuangan", "accounting",
         "Accounting", plugin="accounting", actions=READ_ONLY_ACTIONS,
     ),
+    # Group & Consolidation
+    ModulePermissionSpec(
+        "group_ownership",
+        "Grup & Kepemilikan",
+        "group",
+        "Group & Consolidation",
+    ),
+    ModulePermissionSpec(
+        "group_intercompany",
+        "Rekonsiliasi Intercompany",
+        "group",
+        "Group & Consolidation",
+    ),
     # System
     ModulePermissionSpec(
         "plugin_manager", "Plugin Manager", "system", "System",

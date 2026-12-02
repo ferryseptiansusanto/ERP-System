@@ -130,6 +130,8 @@ class VendorBillView(ft.Container):
             ft.DataColumn(ft.Text("Jatuh Tempo")),
             ft.DataColumn(ft.Text("Vendor")),
             ft.DataColumn(ft.Text("Total")),
+            ft.DataColumn(ft.Text("Mata Uang")),
+            ft.DataColumn(ft.Text("Nilai Dasar")),
             ft.DataColumn(ft.Text("Status")),
             ft.DataColumn(ft.Text("Aksi")),
         ]
@@ -149,6 +151,8 @@ class VendorBillView(ft.Container):
                 ft.DataCell(ft.Text(bill.due_date or "-")),
                 ft.DataCell(ft.Text(bill.vendor_name)),
                 ft.DataCell(ft.Text(self._format_decimal(bill.total_amount))),
+                ft.DataCell(ft.Text(bill.currency)),
+                ft.DataCell(ft.Text(self._format_decimal(bill.amount_in_base_ccy))),
                 ft.DataCell(self._status_badge(bill.status)),
                 ft.DataCell(self._action_buttons(bill)),
             ]
@@ -262,6 +266,11 @@ class VendorBillView(ft.Container):
         price_field = ft.TextField(
             label="Harga Satuan", value="0", border=ft.OutlineInputBorder()
         )
+        currency_field = ft.TextField(
+            label="Mata uang",
+            value=self.state.functional_currency or "IDR",
+            border=ft.OutlineInputBorder(),
+        )
         error_text = ft.Text("", color=AppColors.ERROR, size=12)
 
         def save(_: ft.ControlEvent) -> None:
@@ -280,6 +289,7 @@ class VendorBillView(ft.Container):
                 vendor_id=self._parse_optional_id(vendor_dropdown.value),
                 note=note_field.value or "",
                 lines=lines,
+                currency=currency_field.value or "",
             )
             if self.state.error_message:
                 error_text.value = self.state.error_message
@@ -304,6 +314,7 @@ class VendorBillView(ft.Container):
                     description_field,
                     quantity_field,
                     price_field,
+                    currency_field,
                     error_text,
                 ],
             ),

@@ -43,6 +43,14 @@ UNSCOPED_LOGIC = {
     "user_manager/user_logic.py": "tabel auth global + assignment akses",
     "login/login_logic.py": "autentikasi berjalan sebelum konteks aktif",
     "plugin_manager/plugin_logic.py": "katalog plugin disimpan di memori",
+    "group/group_logic.py": (
+        "tabel grup bersifat global (tanpa company_id/branch_id); akses "
+        "dikontrol katalog permission group_ownership"
+    ),
+    "intercompany/intercompany_logic.py": (
+        "tabel intercompany bersifat global (tanpa company_id/branch_id); "
+        "akses dikontrol katalog permission group_intercompany dan keanggotaan grup"
+    ),
     "app_main/app_main_logic.py": (
         "shell aplikasi: hanya mengelola state UI dan mempublikasikan konteks"
     ),

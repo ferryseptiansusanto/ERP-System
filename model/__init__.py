@@ -34,16 +34,35 @@ from model.base import (
     AuditMixin,
     Base,
     BranchScopedMixin,
+    ClosingStatus,
     DocumentStatus,
+    GroupType,
     InvoiceType,
+    LegalForm,
     PermissionEffect,
     StockMoveType,
+    TranslationType,
 )
 from model.company import (
     Branch,
     Company,
 )
+from model.consolidation import (
+    Acquisition,
+    ConsolidationSnapshot,
+    ExchangeRate,
+    Goodwill,
+    NciCalculation,
+    PeriodClosing,
+)
 from model.context import UserContextPreference
+from model.group import (
+    GroupMembership,
+    Ownership,
+    ReportingGroup,
+    Shareholder,
+)
+from model.intercompany import IntercompanyAccount, IntercompanyTransaction
 from model.inventory import (
     StockMove,
     StockMoveLine,
@@ -78,30 +97,40 @@ from model.sales import (
     SalesOrderLine,
 )
 
-# Domains without a mapped table yet; imported so the layout stays uniform.
-from . import consolidation, context, group, intercompany  # noqa: F401
-
 __all__ = [
     "AccountType",
+    "Acquisition",
     "AuditLog",
     "AuditMixin",
     "Base",
     "Branch",
     "BranchScopedMixin",
     "ChartOfAccounts",
+    "ClosingStatus",
     "Company",
+    "ConsolidationSnapshot",
     "CustomerInvoice",
     "CustomerInvoiceLine",
     "DeliveryOrder",
     "DeliveryOrderLine",
     "DocumentSequence",
     "DocumentStatus",
+    "ExchangeRate",
     "GoodsReceipt",
     "GoodsReceiptLine",
+    "Goodwill",
+    "GroupMembership",
+    "GroupType",
+    "IntercompanyAccount",
+    "IntercompanyTransaction",
     "InvoiceType",
     "JournalEntry",
     "JournalEntryLine",
+    "LegalForm",
+    "NciCalculation",
+    "Ownership",
     "Partner",
+    "PeriodClosing",
     "Permission",
     "PermissionEffect",
     "Product",
@@ -112,15 +141,18 @@ __all__ = [
     "PurchaseRequestLine",
     "Quotation",
     "QuotationLine",
+    "ReportingGroup",
     "Role",
     "RolePermission",
     "SalesOrder",
     "SalesOrderLine",
+    "Shareholder",
     "StockMove",
     "StockMoveLine",
     "StockMoveType",
     "StockOpname",
     "StockOpnameLine",
+    "TranslationType",
     "UnitOfMeasure",
     "User",
     "UserAssignment",

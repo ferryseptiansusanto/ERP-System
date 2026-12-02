@@ -22,6 +22,7 @@ from model.models import (
     Partner,
     Product,
 )
+from modules.consolidation import translation_service
 from modules.sales.invoice.invoice_state import InvoiceSnapshot, InvoiceState
 from modules.sales.sales_options import CustomerOption, ProductOption
 from modules.sales.sales_service import (
@@ -67,6 +68,12 @@ class InvoiceLogic(BaseLogic):
                 self.state.customers = self._load_customers(session)
                 self.state.products = self._load_products(session)
                 self.state.invoices = self._load_invoices(session)
+                self.state.functional_currency = (
+                    translation_service.functional_currency(
+                        session, self.scope.company_id
+                    )
+                    or ""
+                )
         except Exception:
             logger.exception("Failed to load invoice data")
             self.state.error_message = "Gagal memuat data invoice."
@@ -87,6 +94,7 @@ class InvoiceLogic(BaseLogic):
         customer_id: Optional[UUID],
         note: str,
         lines: List[Tuple[Optional[UUID], str, str, str]],
+        currency: str = "",
     ) -> None:
         code = code.strip()
         note = note.strip()
@@ -109,6 +117,26 @@ class InvoiceLogic(BaseLogic):
             parsed_due_date = self._parse_due_date(due_date)
             parsed_lines = self._parse_lines(session, lines)
 
+            # The invoice total is recorded in its own currency and in the
+            # entity's functional currency (21-multi-currency.md rule 3).
+            stamp = self.scope.stamp()
+            total = translation_service.quantize_money(
+                sum(
+                    (
+                        quantity * unit_price
+                        for _, _, quantity, unit_price in parsed_lines
+                    ),
+                    Decimal("0"),
+                )
+            )
+            converted = translation_service.convert_document_total(
+                session,
+                total,
+                currency,
+                stamp.get("company_id"),
+                parsed_date,
+            )
+
             invoice = CustomerInvoice(
                 code=code,
                 invoice_date=parsed_date,
@@ -116,7 +144,11 @@ class InvoiceLogic(BaseLogic):
                 customer_id=customer_id,
                 note=note or None,
                 status=DocumentStatus.DRAFT,
-                **self.scope.stamp(),
+                currency=converted.currency,
+                exchange_rate=converted.exchange_rate,
+                total_amount=converted.amount,
+                amount_in_base_ccy=converted.amount_in_base_ccy,
+                **stamp,
             )
             for product_id, description, quantity, unit_price in parsed_lines:
                 invoice.lines.append(
@@ -211,9 +243,6 @@ class InvoiceLogic(BaseLogic):
             f"{line.product.name if line.product else '?'} x {line.quantity}"
             for line in invoice.lines
         ]
-        total = sum(
-            (line.quantity * line.unit_price for line in invoice.lines), Decimal("0")
-        )
         return InvoiceSnapshot(
             id=invoice.id,
             code=invoice.code,
@@ -225,7 +254,10 @@ class InvoiceLogic(BaseLogic):
             status=invoice.status.value,
             note=invoice.note or "",
             lines_summary=", ".join(summaries),
-            total_amount=total,
+            total_amount=invoice.total_amount,
+            currency=invoice.currency,
+            exchange_rate=invoice.exchange_rate,
+            amount_in_base_ccy=invoice.amount_in_base_ccy,
         )
 
     # ------------------------------------------------------------------

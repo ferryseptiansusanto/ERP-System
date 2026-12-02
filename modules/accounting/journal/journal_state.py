@@ -20,6 +20,8 @@ class JournalSnapshot:
     note: str
     total_debit: Decimal
     total_credit: Decimal
+    is_adjustment: bool = False
+    source_period: str = ""
 
 
 @dataclass

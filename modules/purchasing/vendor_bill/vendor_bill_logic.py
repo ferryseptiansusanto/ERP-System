@@ -22,6 +22,7 @@ from model.models import (
     VendorBill,
     VendorBillLine,
 )
+from modules.consolidation import translation_service
 from modules.purchasing.purchasing_options import ProductOption, VendorOption
 from modules.purchasing.purchasing_service import (
     load_products,
@@ -68,6 +69,12 @@ class VendorBillLogic(BaseLogic):
                 self.state.vendors = self._load_vendors(session)
                 self.state.products = self._load_products(session)
                 self.state.bills = self._load_bills(session)
+                self.state.functional_currency = (
+                    translation_service.functional_currency(
+                        session, self.scope.company_id
+                    )
+                    or ""
+                )
         except Exception:
             logger.exception("Failed to load vendor bill data")
             self.state.error_message = "Gagal memuat data vendor bill."
@@ -88,6 +95,7 @@ class VendorBillLogic(BaseLogic):
         vendor_id: Optional[UUID],
         note: str,
         lines: List[Tuple[Optional[UUID], str, str, str]],
+        currency: str = "",
     ) -> None:
         code = code.strip()
         note = note.strip()
@@ -108,14 +116,38 @@ class VendorBillLogic(BaseLogic):
             parsed_due_date = self._parse_due_date(due_date)
             parsed_lines = self._parse_lines(session, lines)
 
+            # The bill total is recorded in its own currency and in the entity's
+            # functional currency (21-multi-currency.md rule 3).
+            stamp = self.scope.stamp()
+            total = translation_service.quantize_money(
+                sum(
+                    (
+                        quantity * unit_price
+                        for _, _, quantity, unit_price in parsed_lines
+                    ),
+                    Decimal("0"),
+                )
+            )
+            converted = translation_service.convert_document_total(
+                session,
+                total,
+                currency,
+                stamp.get("company_id"),
+                parsed_date,
+            )
+
             bill = VendorBill(
-                **self.scope.stamp(),
+                **stamp,
                 code=code,
                 bill_date=parsed_date,
                 due_date=parsed_due_date,
                 vendor_id=vendor_id,
                 note=note or None,
                 status=DocumentStatus.DRAFT,
+                currency=converted.currency,
+                exchange_rate=converted.exchange_rate,
+                total_amount=converted.amount,
+                amount_in_base_ccy=converted.amount_in_base_ccy,
             )
             for product_id, description, quantity, unit_price in parsed_lines:
                 bill.lines.append(
@@ -210,9 +242,6 @@ class VendorBillLogic(BaseLogic):
             f"{line.product.name if line.product else '?'} x {line.quantity}"
             for line in bill.lines
         ]
-        total = sum(
-            (line.quantity * line.unit_price for line in bill.lines), Decimal("0")
-        )
         return VendorBillSnapshot(
             id=bill.id,
             code=bill.code,
@@ -222,7 +251,10 @@ class VendorBillLogic(BaseLogic):
             status=bill.status.value,
             note=bill.note or "",
             lines_summary=", ".join(summaries),
-            total_amount=total,
+            total_amount=bill.total_amount,
+            currency=bill.currency,
+            exchange_rate=bill.exchange_rate,
+            amount_in_base_ccy=bill.amount_in_base_ccy,
         )
 
     # ------------------------------------------------------------------

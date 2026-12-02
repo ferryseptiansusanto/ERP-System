@@ -22,6 +22,12 @@ class VendorBillSnapshot:
     note: str
     lines_summary: str
     total_amount: Decimal
+    #: ISO-4217 currency the bill is denominated in.
+    currency: str
+    #: Rate used to translate ``total_amount`` into the functional currency.
+    exchange_rate: Decimal
+    #: ``total_amount`` in the entity's functional currency.
+    amount_in_base_ccy: Decimal
 
 
 @dataclass
@@ -32,6 +38,8 @@ class VendorBillState:
     vendors: List[VendorOption] = field(default_factory=list)
     products: List[ProductOption] = field(default_factory=list)
     search_query: str = ""
+    #: Functional currency of the active company; prefills the dialog.
+    functional_currency: str = ""
     is_loading: bool = False
     error_message: str = ""
     success_message: str = ""

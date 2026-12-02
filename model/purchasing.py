@@ -7,7 +7,17 @@ from decimal import Decimal
 from typing import List, Optional
 from uuid import UUID, uuid4
 
-from sqlalchemy import Date, Enum, ForeignKey, Numeric, String, Text, Uuid
+from sqlalchemy import (
+    CheckConstraint,
+    Date,
+    Enum,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Numeric,
+    String,
+    Text,
+    Uuid,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from model.base import AuditMixin, Base, BranchScopedMixin, DocumentStatus
@@ -158,9 +168,33 @@ class GoodsReceiptLine(Base):
 
 
 class VendorBill(AuditMixin, BranchScopedMixin, Base):
-    """Vendor Bill — tagihan/utang dari vendor (Accounts Payable)."""
+    """Vendor Bill — tagihan/utang dari vendor (Accounts Payable).
+
+    The document is denominated in ``currency`` and stores its total twice: in
+    that currency (``total_amount``) and translated to the entity's functional
+    currency at the bill date ``(exchange_rate)``. The payable is always read
+    from ``amount_in_base_ccy`` (``21-multi-currency.md``).
+    """
 
     __tablename__ = "vendor_bills"
+    __table_args__ = (
+        # ``BranchScopedMixin`` declares the composite (branch_id, company_id)
+        # key through ``__table_args__``; a class-level definition overrides the
+        # mixin, so the key is repeated here alongside the currency guards.
+        ForeignKeyConstraint(
+            ["branch_id", "company_id"],
+            ["branches.id", "branches.company_id"],
+            name="fk_branch_scoped_branch_company",
+        ),
+        CheckConstraint(
+            "char_length(currency) = 3", name="ck_vendor_bill_currency_code"
+        ),
+        CheckConstraint("exchange_rate > 0", name="ck_vendor_bill_exchange_rate"),
+        CheckConstraint(
+            "total_amount >= 0 AND amount_in_base_ccy >= 0",
+            name="ck_vendor_bill_amounts",
+        ),
+    )
 
     code: Mapped[str] = mapped_column(String(30), unique=True, nullable=False)
     bill_date: Mapped[date] = mapped_column(Date, nullable=False)
@@ -175,6 +209,16 @@ class VendorBill(AuditMixin, BranchScopedMixin, Base):
         Enum(DocumentStatus), default=DocumentStatus.DRAFT, nullable=False
     )
     note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    #: ISO-4217 currency the bill is denominated in.
+    currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    #: Rate that translated ``total_amount`` into the functional currency.
+    exchange_rate: Mapped[Decimal] = mapped_column(Numeric(18, 6), nullable=False)
+    #: Sum of the lines, in ``currency``.
+    total_amount: Mapped[Decimal] = mapped_column(Numeric(18, 4), nullable=False)
+    #: ``total_amount`` in the entity's functional currency.
+    amount_in_base_ccy: Mapped[Decimal] = mapped_column(
+        Numeric(18, 4), nullable=False
+    )
 
     vendor: Mapped["Partner"] = relationship(foreign_keys="VendorBill.vendor_id")
     purchase_order: Mapped[Optional["PurchaseOrder"]] = relationship()

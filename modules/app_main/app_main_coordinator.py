@@ -44,6 +44,8 @@ from modules.app_main.change_password_dialog import ChangePasswordDialog
 from modules.app_main.layout import ACTION_CHANGE_PASSWORD, ACTION_LOGOUT
 from modules.dashboard.dashboard_coordinator import DashboardCoordinator
 from modules.dashboard.dashboard_state import DashboardAction
+from modules.group.group_coordinator import GroupCoordinator
+from modules.intercompany.intercompany_coordinator import IntercompanyCoordinator
 
 # Coordinator classes are cheap to import (module import only). The expensive
 # part ? building the Flet view and querying the database ? happens lazily in
@@ -762,6 +764,21 @@ class AppMainCoordinator:
                     self._spec(
                         "accounting_financial_report", "Laporan Keuangan",
                         ft.Icons.BAR_CHART, FinancialReportCoordinator,
+                    ),
+                ],
+            ),
+            AppCategory(
+                id="group",
+                title="Group & Consolidation",
+                icon=ft.Icons.HUB,
+                modules=[
+                    self._spec(
+                        "group_ownership", "Grup & Kepemilikan",
+                        ft.Icons.HUB, GroupCoordinator,
+                    ),
+                    self._spec(
+                        "group_intercompany", "Rekonsiliasi Intercompany",
+                        ft.Icons.SWAP_HORIZ, IntercompanyCoordinator,
                     ),
                 ],
             ),

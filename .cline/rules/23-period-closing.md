@@ -1,6 +1,3 @@
----
-disabled: true
----
 # 23 — Period Closing (2 Level)
 
 ## Tujuan

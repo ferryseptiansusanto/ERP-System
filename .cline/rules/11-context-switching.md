@@ -1,3 +1,6 @@
+---
+disabled: true
+---
 # 11 — Context Switching: Entity, Branch, Group
 
 ## Tujuan

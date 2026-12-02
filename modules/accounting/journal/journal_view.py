@@ -124,6 +124,7 @@ class JournalView(ft.Container):
         return [
             ft.DataColumn(ft.Text("No. Jurnal")),
             ft.DataColumn(ft.Text("Tanggal")),
+            ft.DataColumn(ft.Text("Jenis")),
             ft.DataColumn(ft.Text("Debit")),
             ft.DataColumn(ft.Text("Kredit")),
             ft.DataColumn(ft.Text("Status")),
@@ -142,12 +143,22 @@ class JournalView(ft.Container):
             cells=[
                 ft.DataCell(ft.Text(entry.code)),
                 ft.DataCell(ft.Text(entry.entry_date)),
+                ft.DataCell(ft.Text(self._entry_kind(entry))),
                 ft.DataCell(ft.Text(self._format_decimal(entry.total_debit))),
                 ft.DataCell(ft.Text(self._format_decimal(entry.total_credit))),
                 ft.DataCell(self._status_badge(entry.status)),
                 ft.DataCell(self._action_buttons(entry)),
             ]
         )
+
+    @staticmethod
+    def _entry_kind(entry: JournalSnapshot) -> str:
+        """Label an adjustment, and name the corrected period for a restatement."""
+        if not entry.is_adjustment:
+            return "Biasa"
+        if entry.source_period:
+            return f"Restatement {entry.source_period}"
+        return "Penyesuaian"
 
     def _status_badge(self, status: str) -> ft.Control:
         is_done = status == "DONE"
@@ -226,6 +237,14 @@ class JournalView(ft.Container):
         note_field = ft.TextField(
             label="Catatan", border=ft.OutlineInputBorder(), multiline=True
         )
+        adjustment_switch = ft.Switch(
+            label="Jurnal penyesuaian", value=False
+        )
+        source_period_field = ft.TextField(
+            label="Periode dikoreksi (YYYY-MM, opsional)",
+            hint_text="Contoh: 2026-03",
+            border=ft.OutlineInputBorder(),
+        )
         lines_column = ft.Column(spacing=8)
         line_refs: List[dict] = []
         error_text = ft.Text("", color=AppColors.ERROR, size=12)
@@ -274,6 +293,11 @@ class JournalView(ft.Container):
                 entry_date=date_field.value or "",
                 note=note_field.value or "",
                 lines=lines,
+                is_adjustment=bool(adjustment_switch.value)
+                or bool((source_period_field.value or "").strip()),
+                source_period=(
+                    (source_period_field.value or "").strip() or None
+                ),
             )
             if self.state.error_message:
                 error_text.value = self.state.error_message
@@ -292,6 +316,14 @@ class JournalView(ft.Container):
                     code_field,
                     date_field,
                     note_field,
+                    adjustment_switch,
+                    source_period_field,
+                    ft.Text(
+                        "Restatement dibukukan pada periode berikutnya; "
+                        "tanggal jurnal harus berada di periode tersebut.",
+                        size=10,
+                        color=AppColors.TEXT_MUTED,
+                    ),
                     ft.Text("Baris Jurnal", size=12, weight=ft.FontWeight.BOLD),
                     lines_column,
                     ft.Button(

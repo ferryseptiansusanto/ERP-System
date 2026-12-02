@@ -127,6 +127,8 @@ class InvoiceView(ft.Container):
             ft.DataColumn(ft.Text("Jatuh Tempo")),
             ft.DataColumn(ft.Text("Customer")),
             ft.DataColumn(ft.Text("Total")),
+            ft.DataColumn(ft.Text("Mata Uang")),
+            ft.DataColumn(ft.Text("Nilai Dasar")),
             ft.DataColumn(ft.Text("Status")),
             ft.DataColumn(ft.Text("Aksi")),
         ]
@@ -146,6 +148,8 @@ class InvoiceView(ft.Container):
                 ft.DataCell(ft.Text(invoice.due_date or "-")),
                 ft.DataCell(ft.Text(invoice.customer_name)),
                 ft.DataCell(ft.Text(self._format_decimal(invoice.total_amount))),
+                ft.DataCell(ft.Text(invoice.currency)),
+                ft.DataCell(ft.Text(self._format_decimal(invoice.amount_in_base_ccy))),
                 ft.DataCell(self._status_badge(invoice.status)),
                 ft.DataCell(self._action_buttons(invoice)),
             ]
@@ -259,6 +263,11 @@ class InvoiceView(ft.Container):
         price_field = ft.TextField(
             label="Harga Satuan", value="0", border=ft.OutlineInputBorder()
         )
+        currency_field = ft.TextField(
+            label="Mata uang",
+            value=self.state.functional_currency or "IDR",
+            border=ft.OutlineInputBorder(),
+        )
         error_text = ft.Text("", color=AppColors.ERROR, size=12)
 
         def save(_: ft.ControlEvent) -> None:
@@ -277,6 +286,7 @@ class InvoiceView(ft.Container):
                 customer_id=self._parse_optional_id(customer_dropdown.value),
                 note=note_field.value or "",
                 lines=lines,
+                currency=currency_field.value or "",
             )
             if self.state.error_message:
                 error_text.value = self.state.error_message
@@ -301,6 +311,7 @@ class InvoiceView(ft.Container):
                     description_field,
                     quantity_field,
                     price_field,
+                    currency_field,
                     error_text,
                 ],
             ),

@@ -127,13 +127,67 @@ class PermissionEffect(str, enum.Enum):
     DENY = "DENY"
 
 
+class LegalForm(str, enum.Enum):
+    """Badan hukum entitas (dipakai pada profil grup/perusahaan)."""
+
+    PT = "PT"
+    CV = "CV"
+    KOPERASI = "KOPERASI"
+    YAYASAN = "YAYASAN"
+    PERUM = "PERUM"
+    PO = "PO"
+    FIRMA = "FIRMA"
+    LAINNYA = "LAINNYA"
+
+
+class GroupType(str, enum.Enum):
+    """Jenis grup pelaporan.
+
+    ``LEGAL`` = holding formal, wajib punya entitas induk.
+    ``MANAGERIAL`` = grup manajerial untuk pelaporan internal, tanpa induk.
+    """
+
+    LEGAL = "LEGAL"
+    MANAGERIAL = "MANAGERIAL"
+
+
+class TranslationType(str, enum.Enum):
+    """Exchange-rate family used when translating an entity's statements.
+
+    ``CLOSING`` translates the balance sheet (rate at period end),
+    ``AVERAGE`` translates profit and loss, and ``HISTORICAL`` translates
+    equity. See ``.cline/rules/21-multi-currency.md``.
+    """
+
+    CLOSING = "CLOSING"
+    AVERAGE = "AVERAGE"
+    HISTORICAL = "HISTORICAL"
+
+
+class ClosingStatus(str, enum.Enum):
+    """Lifecycle of an accounting period (``.cline/rules/23-period-closing.md``).
+
+    ``OPEN`` accepts ordinary postings, ``CLOSED`` accepts only adjustment
+    journals, and ``LOCKED`` is immutable — a correction after closing is made
+    in the following period instead.
+    """
+
+    OPEN = "OPEN"
+    CLOSED = "CLOSED"
+    LOCKED = "LOCKED"
+
+
 __all__ = [
     "AccountType",
     "AuditMixin",
     "Base",
     "BranchScopedMixin",
+    "ClosingStatus",
     "DocumentStatus",
+    "GroupType",
     "InvoiceType",
+    "LegalForm",
     "PermissionEffect",
     "StockMoveType",
+    "TranslationType",
 ]
