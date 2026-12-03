@@ -1,4 +1,4 @@
-# ---- file: modules/plugin_manager/plugin_coordinator.py ----
+# ---- file: modules/plugin_manager/plugin_manager_coordinator.py ----
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Optional
@@ -6,9 +6,9 @@ from typing import TYPE_CHECKING, Optional
 import flet as ft
 
 from core.base_module import BaseModule
-from modules.plugin_manager.plugin_state import PluginState
-from modules.plugin_manager.plugin_logic import PluginLogic
-from modules.plugin_manager.plugin_view import PluginView
+from modules.plugin_manager.plugin_manager_state import PluginState
+from modules.plugin_manager.plugin_manager_logic import PluginLogic
+from modules.plugin_manager.plugin_manager_view import PluginView
 
 if TYPE_CHECKING:
     from core.permissions import EffectivePermissions

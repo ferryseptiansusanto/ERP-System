@@ -1,4 +1,4 @@
-# ---- file: modules/plugin_manager/plugin_state.py ----
+# ---- file: modules/plugin_manager/plugin_manager_state.py ----
 from __future__ import annotations
 
 from dataclasses import dataclass, field

@@ -39,10 +39,12 @@ UNSCOPED_LOGIC = {
     "master_data/uom/uom_logic.py": (
         "master data global (tabel unit_of_measures tanpa company_id)"
     ),
-    "role_manager/role_logic.py": "tabel auth global (roles/permissions)",
-    "user_manager/user_logic.py": "tabel auth global + assignment akses",
+    "role_manager/role_manager_logic.py": "tabel auth global (roles/permissions)",
+    "user_manager/user_manager_logic.py": "tabel auth global + assignment akses",
     "login/login_logic.py": "autentikasi berjalan sebelum konteks aktif",
-    "plugin_manager/plugin_logic.py": "katalog plugin disimpan di memori",
+    "plugin_manager/plugin_manager_logic.py": (
+        "katalog plugin disimpan di memori"
+    ),
     "group/group_logic.py": (
         "tabel grup bersifat global (tanpa company_id/branch_id); akses "
         "dikontrol katalog permission group_ownership"

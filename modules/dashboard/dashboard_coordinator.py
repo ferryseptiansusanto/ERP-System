@@ -6,10 +6,10 @@ import flet as ft
 
 from core.access_scope import AccessScope
 from core.base_module import BaseModule
-from model.models import User
 from modules.dashboard.dashboard_logic import DashboardLogic
 from modules.dashboard.dashboard_state import DashboardAction, DashboardState
 from modules.dashboard.dashboard_view import DashboardView
+from modules.login.login_state import UserSnapshot
 
 
 class DashboardCoordinator(BaseModule):
@@ -18,7 +18,7 @@ class DashboardCoordinator(BaseModule):
     def __init__(
         self,
         page: ft.Page,
-        user: Optional[User],
+        user: Optional[UserSnapshot],
         on_action: Optional[Callable[[DashboardAction], None]] = None,
         scope: Optional[AccessScope] = None,
     ) -> None:

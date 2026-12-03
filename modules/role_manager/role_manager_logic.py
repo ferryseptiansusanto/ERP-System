@@ -21,7 +21,8 @@ from modules.identity.identity_service import (
     seed_default_roles,
     seed_permissions,
 )
-from modules.role_manager.role_state import (
+from modules.login.login_state import UserSnapshot
+from modules.role_manager.role_manager_state import (
     ModulePermissionRow,
     PermissionActionItem,
     RoleItem,
@@ -34,11 +35,12 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-def _role_level(user: User) -> int:
+def _role_level(user: UserSnapshot) -> int:
     """Hierarchy level of ``user``'s role without triggering a lazy load.
 
-    ``current_user`` may be detached from its session (login closes it), so
-    reading ``user.role`` directly can raise ``DetachedInstanceError``.
+    ``current_user`` is a ``UserSnapshot``: ``role_hierarchy_level`` and
+    ``role`` are plain values copied while the login session was open, so no
+    attribute here can raise ``DetachedInstanceError``.
     """
     value = getattr(user, "role_hierarchy_level", None)
     if value is not None:
@@ -58,7 +60,7 @@ class RoleLogic(BaseLogic):
         self,
         state: RoleState,
         on_change: Callable[[], None],
-        current_user: Optional[User] = None,
+        current_user: Optional[UserSnapshot] = None,
         permissions: Optional["EffectivePermissions"] = None,
     ) -> None:
         super().__init__(state, on_change, permissions=permissions)
@@ -233,7 +235,8 @@ class RoleLogic(BaseLogic):
             self._require_manageable(role.hierarchy_level, session)
             if role.users or role.assignment_roles:
                 raise ValueError(
-                    "Role masih digunakan oleh satu atau lebih user dan tidak dapat dihapus."
+                    "Role masih digunakan oleh satu atau lebih user dan tidak "
+                    "dapat dihapus."
                 )
             # Role.permissions uses cascade="all, delete-orphan", so linked
             # role_permissions rows are removed together with the role.

@@ -9,11 +9,40 @@ from sqlalchemy.orm import Session, joinedload
 from core.database import get_db_session
 from core.security import hash_password, verify_password
 from model.models import User
-from modules.login.login_state import LoginState
+from modules.login.login_state import LoginState, RoleSnapshot, UserSnapshot
 
 logger = logging.getLogger(__name__)
 
 MIN_PASSWORD_LENGTH = 8
+
+
+def build_user_snapshot(user: User) -> UserSnapshot:
+    """Copy the shell-facing fields of ``user`` while its session is open.
+
+    The result is a plain value object: no attribute of it triggers a lazy load,
+    so the shell and every module may keep it after the session that produced it
+    is closed (``20-database.md``). Call this inside a ``get_db_session()``
+    block, before the session closes.
+    """
+    role = user.role
+    role_snapshot = (
+        RoleSnapshot(
+            name=role.name,
+            hierarchy_level=int(role.hierarchy_level),
+            scope_type=role.scope_type,
+        )
+        if role is not None
+        else None
+    )
+    return UserSnapshot(
+        id=user.id,
+        username=user.username,
+        full_name=user.full_name,
+        role_id=user.role_id,
+        role=role_snapshot,
+        is_superadmin=bool(user.is_superadmin),
+        is_superuser=bool(user.is_superuser),
+    )
 
 
 class LoginLogic:
@@ -21,7 +50,7 @@ class LoginLogic:
         self,
         state: LoginState,
         on_change: Callable[[], None],
-        on_login_success: Optional[Callable[[User], None]] = None,
+        on_login_success: Optional[Callable[[UserSnapshot], None]] = None,
     ) -> None:
         self.state = state
         self.on_change = on_change
@@ -70,11 +99,8 @@ class LoginLogic:
         self.state.is_loading = False
 
         if user:
+            # ``user`` is already a snapshot: nothing here outlives the session.
             self.state.authenticated_user = user
-            self.state.authenticated_user_name = user.full_name or user.username
-            self.state.authenticated_role_name = (
-                user.role.name if user.role else ""
-            )
             self.state.password = ""  # Clear plain password from memory.
             self.on_change()
 
@@ -88,8 +114,6 @@ class LoginLogic:
     def handle_logout(self) -> None:
         """Forget the signed-in user and every credential held in memory."""
         self.state.authenticated_user = None
-        self.state.authenticated_user_name = ""
-        self.state.authenticated_role_name = ""
         self.state.username = ""
         self.state.password = ""
         self.state.error_message = ""
@@ -105,7 +129,9 @@ class LoginLogic:
         """Change the password of the signed-in user.
 
         The write goes through :meth:`_mutate`, so it shares the same
-        transaction/error-mapping contract as every other module's logic.
+        transaction/error-mapping contract as every other module's logic. The
+        row is loaded again from the snapshot's id, so no ORM instance has to
+        survive the login session.
 
         Returns:
             ``None`` when the password was changed, otherwise the message that
@@ -140,10 +166,14 @@ class LoginLogic:
             return None
         return self.state.error_message or "Password gagal diubah."
 
-    def _authenticate(self, username: str, password: str) -> Optional[User]:
+    def _authenticate(self, username: str, password: str) -> Optional[UserSnapshot]:
+        """Return a snapshot of the matching user, or ``None`` when login fails.
+
+        The snapshot is built here, inside the session block, so the caller never
+        receives a detached ORM instance (``20-database.md``).
+        """
         with get_db_session() as session:
-            # Eager-load the role so the shell can show it after the session
-            # is closed.
+            # Eager-load the role so it can be copied into the snapshot.
             user = (
                 session.query(User)
                 .options(joinedload(User.role))
@@ -156,7 +186,7 @@ class LoginLogic:
                 password, user.hashed_password
             ):
                 return None
-            return user
+            return build_user_snapshot(user)
 
     # ------------------------------------------------------------------
     # Mutation wrapper (transaction + messaging)

@@ -37,11 +37,11 @@ ALLOWED_CONTEXT_PARAMS = {
     "master_data/company/company_view.py": (
         "form register perusahaan/cabang (id divalidasi oleh logic)"
     ),
-    "user_manager/user_logic.py": (
+    "user_manager/user_manager_logic.py": (
         "penugasan akses user: id dibatasi _scoped_company_ids / "
         "_visible_branch_ids"
     ),
-    "user_manager/user_view.py": "form penugasan akses user",
+    "user_manager/user_manager_view.py": "form penugasan akses user",
     "app_main/app_main_coordinator.py": (
         "shell aplikasi: mengubah pilihan lokasi menjadi context yang "
         "dipublikasikan ke context_manager"

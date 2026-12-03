@@ -5,20 +5,20 @@ from typing import TYPE_CHECKING, Optional
 import flet as ft
 
 from core.base_module import BaseModule
-from modules.role_manager.role_logic import RoleLogic
-from modules.role_manager.role_state import RoleState
-from modules.role_manager.role_view import RoleView
+from modules.role_manager.role_manager_logic import RoleLogic
+from modules.role_manager.role_manager_state import RoleState
+from modules.role_manager.role_manager_view import RoleView
 
 if TYPE_CHECKING:
     from core.permissions import EffectivePermissions
-    from model.models import User
+    from modules.login.login_state import UserSnapshot
 
 
 class RoleCoordinator(BaseModule):
     def __init__(
         self,
         page: ft.Page,
-        current_user: Optional["User"] = None,
+        current_user: Optional["UserSnapshot"] = None,
         permissions: Optional["EffectivePermissions"] = None,
     ) -> None:
         self.page = page

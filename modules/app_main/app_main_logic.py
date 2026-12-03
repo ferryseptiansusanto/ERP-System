@@ -11,7 +11,7 @@ from modules.app_main.app_main_state import (
 )
 
 if TYPE_CHECKING:
-    from model.models import User
+    from modules.login.login_state import UserSnapshot
 
 
 class AppMainLogic:
@@ -23,7 +23,7 @@ class AppMainLogic:
         self.state.categories = categories
         self._notify_change()
 
-    def set_current_user(self, user: Optional["User"]) -> None:
+    def set_current_user(self, user: Optional["UserSnapshot"]) -> None:
         """Store the authenticated user and unlock/lock the navigation."""
         self.state.current_user = user
         self.state.show_dashboard = True

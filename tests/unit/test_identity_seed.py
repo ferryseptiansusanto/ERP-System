@@ -325,8 +325,10 @@ def test_admin_gets_the_whole_catalog_and_others_less() -> None:
 # ----------------------------------------------------------------------
 # Callers: seeding shares the read session and is never wrapped in _mutate()
 # ----------------------------------------------------------------------
-def test_role_logic_seeds_inside_its_read_session() -> None:
-    refresh = _method("modules/role_manager/role_logic.py", "RoleLogic", "refresh")
+def test_role_manager_logic_seeds_inside_its_read_session() -> None:
+    refresh = _method(
+        "modules/role_manager/role_manager_logic.py", "RoleLogic", "refresh"
+    )
     names = _call_names(refresh)
     assert {
         "seed_default_roles",
@@ -336,8 +338,10 @@ def test_role_logic_seeds_inside_its_read_session() -> None:
     assert "_mutate" not in names
 
 
-def test_user_logic_seeds_inside_its_read_session() -> None:
-    refresh = _method("modules/user_manager/user_logic.py", "UserLogic", "refresh")
+def test_user_manager_logic_seeds_inside_its_read_session() -> None:
+    refresh = _method(
+        "modules/user_manager/user_manager_logic.py", "UserLogic", "refresh"
+    )
     names = _call_names(refresh)
     assert {"seed_default_roles", "seed_permissions"} <= names
     assert "_mutate" not in names
@@ -345,7 +349,7 @@ def test_user_logic_seeds_inside_its_read_session() -> None:
 
 def test_user_editor_seeds_the_catalog_without_mutate() -> None:
     editor = _method(
-        "modules/user_manager/user_logic.py", "UserLogic", "load_editor_data"
+        "modules/user_manager/user_manager_logic.py", "UserLogic", "load_editor_data"
     )
     names = _call_names(editor)
     assert "seed_permissions" in names
@@ -354,8 +358,8 @@ def test_user_editor_seeds_the_catalog_without_mutate() -> None:
 
 def test_callers_keep_the_explanatory_comment() -> None:
     """The reason for not using ``_mutate()`` must stay documented."""
-    role_source = _source("modules/role_manager/role_logic.py")
-    user_source = _source("modules/user_manager/user_logic.py")
+    role_source = _source("modules/role_manager/role_manager_logic.py")
+    user_source = _source("modules/user_manager/user_manager_logic.py")
     assert "Sengaja TIDAK lewat _mutate()" in role_source
     assert "sengaja tidak lewat _mutate()" in user_source
 

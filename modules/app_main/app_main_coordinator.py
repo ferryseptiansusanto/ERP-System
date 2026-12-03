@@ -15,7 +15,6 @@ from model.models import (
     Role,
     Branch,
     Company,
-    User,
     UserAssignment,
     UserAssignmentBranch,
     UserAssignmentRole,
@@ -63,12 +62,13 @@ from modules.inventory.stock_opname.stock_opname_coordinator import (
     StockOpnameCoordinator,
 )
 from modules.login.login_coordinator import LoginCoordinator
+from modules.login.login_state import UserSnapshot
 from modules.master_data.company.company_coordinator import CompanyCoordinator
 from modules.master_data.contact.contact_coordinator import ContactCoordinator
 from modules.master_data.product.product_coordinator import ProductCoordinator
 from modules.master_data.uom.uom_coordinator import UomCoordinator
 from modules.master_data.warehouse.warehouse_coordinator import WarehouseCoordinator
-from modules.plugin_manager.plugin_coordinator import PluginCoordinator
+from modules.plugin_manager.plugin_manager_coordinator import PluginCoordinator
 from modules.purchasing.goods_receipt.goods_receipt_coordinator import (
     GoodsReceiptCoordinator,
 )
@@ -79,14 +79,14 @@ from modules.purchasing.purchase_request.purchase_request_coordinator import (
     PurchaseRequestCoordinator,
 )
 from modules.purchasing.vendor_bill.vendor_bill_coordinator import VendorBillCoordinator
-from modules.role_manager.role_coordinator import RoleCoordinator
+from modules.role_manager.role_manager_coordinator import RoleCoordinator
 from modules.sales.delivery_order.delivery_order_coordinator import (
     DeliveryOrderCoordinator,
 )
 from modules.sales.invoice.invoice_coordinator import InvoiceCoordinator
 from modules.sales.quotation.quotation_coordinator import QuotationCoordinator
 from modules.sales.sales_order.sales_order_coordinator import SalesOrderCoordinator
-from modules.user_manager.user_coordinator import UserCoordinator
+from modules.user_manager.user_manager_coordinator import UserCoordinator
 
 
 class AppMainCoordinator:
@@ -146,7 +146,7 @@ class AppMainCoordinator:
     # ------------------------------------------------------------------
     # Authentication gate
     # ------------------------------------------------------------------
-    def _handle_login_success(self, user: User) -> None:
+    def _handle_login_success(self, user: UserSnapshot) -> None:
         """Unlock the navigation and show the dashboard of the user's role."""
         # Drop any dashboard built for a previous session/role.
         self._dashboard_coordinator = None
@@ -266,14 +266,14 @@ class AppMainCoordinator:
             self.state.location_error_message = "Gagal memuat izin pengguna."
 
     def _load_location_options(
-        self, user: User
+        self, user: UserSnapshot
     ) -> tuple[List[LocationOption], str | None]:
         options: List[LocationOption] = []
         default_key: str | None = None
         is_superadmin = user.is_superadmin or user.is_superuser
         with get_db_session() as session:
-            # ``current_user`` is detached from its login session, so the role
-            # must be read through this session instead of ``user.role``.
+            # ``user`` is a ``UserSnapshot``: ``role_id`` identifies the role, so
+            # the row is re-read here instead of touching a detached ORM entity.
             base_role = (
                 session.query(Role)
                 .filter(Role.id == user.role_id)
@@ -625,7 +625,11 @@ class AppMainCoordinator:
     def _validate_permission_catalog(self) -> None:
         """Warn when navigation modules and the permission catalog drift apart."""
         logger = logging.getLogger(__name__)
-        nav_ids = {module.id for category in self.categories for module in category.modules}
+        nav_ids = {
+            module.id
+            for category in self.categories
+            for module in category.modules
+        }
         catalog_ids = set(MODULE_BY_ID)
 
         missing = sorted(nav_ids - catalog_ids)
@@ -836,7 +840,7 @@ class AppMainCoordinator:
         return context_manager.get().to_scope()
 
     def _saved_location_key(
-        self, user: User, options: List[LocationOption]
+        self, user: UserSnapshot, options: List[LocationOption]
     ) -> str | None:
         """Return the key of the location this user selected last session.
 

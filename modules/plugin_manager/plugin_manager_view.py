@@ -1,10 +1,10 @@
-# ---- file: modules/plugin_manager/plugin_view.py ----
+# ---- file: modules/plugin_manager/plugin_manager_view.py ----
 from __future__ import annotations
 
 import flet as ft
 
 from core.theme import AppColors
-from modules.plugin_manager.plugin_logic import PluginLogic
+from modules.plugin_manager.plugin_manager_logic import PluginLogic
 
 
 class PluginView(ft.Row):

@@ -7,8 +7,8 @@ from typing import Callable, List, Optional
 import flet as ft
 from core.theme import AppColors
 
-from modules.user_manager.user_logic import UserLogic
-from modules.user_manager.user_state import (
+from modules.user_manager.user_manager_logic import UserLogic
+from modules.user_manager.user_manager_state import (
     AssignmentData,
     AssignmentInput,
     PermissionOverrideData,

@@ -2,8 +2,7 @@
 from typing import Callable, Optional
 import flet as ft
 from core.base_module import BaseModule
-from model.models import User
-from modules.login.login_state import LoginState
+from modules.login.login_state import LoginState, UserSnapshot
 from modules.login.login_logic import LoginLogic
 from modules.login.login_view import LoginView
 
@@ -12,7 +11,7 @@ class LoginCoordinator(BaseModule):
     def __init__(
         self,
         page: ft.Page,
-        on_login_success: Optional[Callable[[User], None]] = None,
+        on_login_success: Optional[Callable[[UserSnapshot], None]] = None,
     ) -> None:
         self.page = page
         self._external_on_login_success = on_login_success
@@ -44,6 +43,6 @@ class LoginCoordinator(BaseModule):
         # unidirectional flow described in ``10-architecture.md``.
         self.view.render()
 
-    def _on_login_success(self, user: User) -> None:
+    def _on_login_success(self, user: UserSnapshot) -> None:
         if self._external_on_login_success:
             self._external_on_login_success(user)

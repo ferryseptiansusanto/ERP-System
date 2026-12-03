@@ -1,3 +1,6 @@
+---
+disabled: true
+---
 # 41 — Testing Convention
 
 ## Framework & Tools

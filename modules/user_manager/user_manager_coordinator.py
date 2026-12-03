@@ -5,19 +5,21 @@ from typing import TYPE_CHECKING, Optional
 import flet as ft
 
 from core.base_module import BaseModule
-from modules.user_manager.user_logic import UserLogic
-from modules.user_manager.user_state import UserState
-from modules.user_manager.user_view import UserView
+from modules.user_manager.user_manager_logic import UserLogic
+from modules.user_manager.user_manager_state import UserState
+from modules.user_manager.user_manager_view import UserView
 
 
 if TYPE_CHECKING:
     from core.permissions import EffectivePermissions
-    from model.models import User
+    from modules.login.login_state import UserSnapshot
 
 
 class UserCoordinator(BaseModule):
     def __init__(
-        self, page: ft.Page, current_user: Optional["User"] = None,
+        self,
+        page: ft.Page,
+        current_user: Optional["UserSnapshot"] = None,
         permissions: Optional["EffectivePermissions"] = None,
     ) -> None:
         self.page = page

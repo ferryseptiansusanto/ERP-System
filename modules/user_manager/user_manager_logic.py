@@ -26,7 +26,8 @@ from model.models import (
     UserPermissionOverride,
 )
 from modules.identity.identity_service import seed_default_roles, seed_permissions
-from modules.user_manager.user_state import (
+from modules.login.login_state import UserSnapshot
+from modules.user_manager.user_manager_state import (
     AssignmentData,
     AssignmentInput,
     BranchItem,
@@ -55,7 +56,7 @@ class UserLogic(BaseLogic):
         self,
         state: UserState,
         on_change: Callable[[], None],
-        current_user: Optional[User] = None,
+        current_user: Optional[UserSnapshot] = None,
         permissions: Optional["EffectivePermissions"] = None,
     ) -> None:
         super().__init__(state, on_change, permissions=permissions)

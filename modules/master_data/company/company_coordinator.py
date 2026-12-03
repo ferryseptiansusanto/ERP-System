@@ -4,7 +4,7 @@ import flet as ft
 from typing import TYPE_CHECKING, Optional
 
 from core.base_module import BaseModule
-from model.models import User
+from modules.login.login_state import UserSnapshot
 from modules.master_data.company.company_logic import CompanyLogic
 from modules.master_data.company.company_state import CompanyState
 from modules.master_data.company.company_view import CompanyView
@@ -17,7 +17,7 @@ class CompanyCoordinator(BaseModule):
     def __init__(
         self,
         page: ft.Page,
-        current_user: Optional[User] = None,
+        current_user: Optional[UserSnapshot] = None,
         permissions: Optional["EffectivePermissions"] = None,
     ) -> None:
         self.page = page
@@ -32,11 +32,12 @@ class CompanyCoordinator(BaseModule):
         self.view = CompanyView(page=self.page, state=self.state, logic=self.logic)
 
     @staticmethod
-    def _is_global_admin(user: Optional[User]) -> bool:
+    def _is_global_admin(user: Optional[UserSnapshot]) -> bool:
         """Holding-level admins manage every company, not only their own.
 
-        Reads only already-loaded attributes: the logged-in user is detached
-        from its login session, so touching ``user.role`` can raise.
+        Reads only the plain values of ``UserSnapshot``: ``role`` there is the
+        ``RoleSnapshot`` copied while the login session was open, never a lazy
+        ORM relationship.
         """
         if user is None:
             return False

@@ -7,7 +7,7 @@ from uuid import UUID
 
 if TYPE_CHECKING:
     from core.permissions import EffectivePermissions
-    from model.models import User
+    from modules.login.login_state import UserSnapshot
 
 
 @dataclass
@@ -56,8 +56,9 @@ class AppMainState:
     # False while the initial database connection is being warmed up.
     ready: bool = False
     # None until the login module authenticates a user; navigation stays
-    # locked while this is None.
-    current_user: Optional["User"] = None
+    # locked while this is None. Holds a plain ``UserSnapshot`` (never the ORM
+    # entity), so reading it never touches a closed session.
+    current_user: Optional["UserSnapshot"] = None
     location_options: List[LocationOption] = field(default_factory=list)
     active_location_key: Optional[str] = None
     location_error_message: str = ""

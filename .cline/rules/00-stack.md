@@ -1,3 +1,6 @@
+---
+disabled: true
+---
 # 00 — Stack, Environment, and Project Map
 
 ## Identity
@@ -70,6 +73,8 @@ default because remote latency makes it expensive.
 | `core/context.py` | Active entity / branch / group context |
 | `core/permissions.py` | `EffectivePermissions.allows_action(module_id, action)` |
 | `core/module_catalog.py` | `MODULES` / `MODULE_BY_ID`: permission catalog per module |
+| `core/parsing.py` | Shared input parsers: `parse_decimal`, `parse_int`, `parse_date` |
+| `core/security.py` | Password hashing: `hash_password` / `verify_password` (bcrypt) |
 | `core/theme.py` | Colors, typography, spacing constants |
 | `core/event_bus.py` | Cross-module notifications |
 | `model/` | Current: models are centralized in `model/models.py`. Target: one file per domain; see `15-model-layout.md` |
@@ -89,5 +94,8 @@ revision. Never create tables ad hoc from application code.
 | --- | --- | --- | --- |
 | `DATABASE_URL` | Yes | — | PostgreSQL DSN |
 | `DB_POOL_PRE_PING` | No | `false` | Ping connections on checkout |
-| `LOG_LEVEL` | No | `INFO` | Logging level |
-| `APP_ENV` | No | `development` | `development`, `staging`, or `production` |
+
+These are the only variables the code reads. There is deliberately no
+`LOG_LEVEL` or `APP_ENV` switch: logging uses
+`logging.getLogger(__name__)` per module and the application has a single run
+mode, so an entry for them would document a setting nothing consumes.

@@ -40,6 +40,7 @@ from modules.dashboard.dashboard_state import (
     DashboardState,
 )
 from modules.inventory.inventory_service import get_stock_totals
+from modules.login.login_state import UserSnapshot
 
 logger = logging.getLogger(__name__)
 
@@ -67,7 +68,7 @@ STATUS_LABELS: Dict[DocumentStatus, str] = {
 class DashboardContext:
     """Per-render values shared by every metric builder."""
 
-    user: Optional[User]
+    user: Optional[UserSnapshot]
     profile: DashboardProfile
     today: date
     month_start: date
@@ -180,7 +181,9 @@ def _metric_total_journal_entries(
 
 def _metric_today_invoices(session: Session, ctx: DashboardContext) -> Tuple[str, str]:
     count = (
-        _scope_query(session.query(func.count(CustomerInvoice.id)), CustomerInvoice, ctx)
+        _scope_query(
+            session.query(func.count(CustomerInvoice.id)), CustomerInvoice, ctx
+        )
         .filter(CustomerInvoice.invoice_date == ctx.today)
         .scalar()
         or 0
@@ -255,7 +258,9 @@ def _metric_receivable_value(
 ) -> Tuple[str, str]:
     value = _invoice_line_total(session, ctx)
     outstanding = (
-        _scope_query(session.query(func.count(CustomerInvoice.id)), CustomerInvoice, ctx)
+        _scope_query(
+            session.query(func.count(CustomerInvoice.id)), CustomerInvoice, ctx
+        )
         .filter(
             CustomerInvoice.status.in_(
                 (
@@ -441,7 +446,7 @@ class DashboardLogic:
     def __init__(
         self,
         state: DashboardState,
-        user: Optional[User],
+        user: Optional[UserSnapshot],
         on_change: Optional[Callable[[], None]] = None,
         scope: Optional[AccessScope] = None,
     ) -> None:

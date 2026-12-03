@@ -5,8 +5,8 @@ from typing import Dict, List
 import flet as ft
 from core.theme import AppColors
 
-from modules.role_manager.role_logic import RoleLogic
-from modules.role_manager.role_state import (
+from modules.role_manager.role_manager_logic import RoleLogic
+from modules.role_manager.role_manager_state import (
     ModulePermissionRow,
     PermissionActionItem,
     RoleItem,
