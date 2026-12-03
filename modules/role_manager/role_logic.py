@@ -15,12 +15,12 @@ from core.module_catalog import (
     build_code,
     installed_modules,
 )
-from core.seed import (
+from model.models import Permission, Role, RolePermission, User
+from modules.identity.identity_service import (
     seed_default_role_permissions,
     seed_default_roles,
     seed_permissions,
 )
-from model.models import Permission, Role, RolePermission, User
 from modules.role_manager.role_state import (
     ModulePermissionRow,
     PermissionActionItem,

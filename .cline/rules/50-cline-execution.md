@@ -1,6 +1,3 @@
----
-disabled: true
----
 # 50 — Cline Execution Rules
 
 ## Tujuan

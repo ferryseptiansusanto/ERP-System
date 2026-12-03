@@ -8,16 +8,9 @@ from typing import Dict, List
 import flet as ft
 
 from core.access_scope import AccessScope
-from core.context import (
-    AppContext,
-    activate_context,
-    context_manager,
-    load_saved_context,
-    save_context_preference,
-)
+from core.context import AppContext, context_manager
 from core.database import get_db_session, warm_up_database
 from core.module_catalog import MODULE_BY_ID
-from core.permissions import resolve_permissions
 from model.models import (
     Role,
     Branch,
@@ -45,6 +38,12 @@ from modules.app_main.layout import ACTION_CHANGE_PASSWORD, ACTION_LOGOUT
 from modules.dashboard.dashboard_coordinator import DashboardCoordinator
 from modules.dashboard.dashboard_state import DashboardAction
 from modules.group.group_coordinator import GroupCoordinator
+from modules.identity.context_service import (
+    activate_context,
+    load_saved_context,
+    save_context_preference,
+)
+from modules.identity.identity_service import resolve_permissions
 from modules.intercompany.intercompany_coordinator import IntercompanyCoordinator
 
 # Coordinator classes are cheap to import (module import only). The expensive
@@ -821,9 +820,9 @@ class AppMainCoordinator:
         ``AppMainState.active_location`` holds the user's selection; the
         canonical context object and its scope resolution live in
         ``core.context``/``core.access_scope`` so logic code never has to
-        inspect UI state. Publishing goes through
-        :func:`core.context.activate_context`, which records every real
-        location change in ``audit_logs`` (see ``reason``).
+        inspect UI state. Publishing goes through the context service
+        (:func:`modules.identity.context_service.activate_context`), which
+        records every real location change in ``audit_logs`` (see ``reason``).
         """
         user = self.logic.state.current_user
         context = AppContext.from_location(

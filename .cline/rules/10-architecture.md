@@ -1,6 +1,3 @@
----
-disabled: true
----
 # 10 — Architecture: Coordinator Pattern and Unidirectional Data Flow
 
 ## Layer model
@@ -167,6 +164,9 @@ query.
 Imports must flow one way. When a helper is needed by two modules, move it into
 `core/` or the owning domain's `*_service.py`, never into a shared "utils"
 grab-bag that imports modules back.
+
+`core/context.py` hanya berisi `AppContext` + `ContextManager` (tanpa akses DB);
+resolve/switch/audit context ada di `modules/identity/context_service.py`.
 
 ## Multi-company module pattern
 

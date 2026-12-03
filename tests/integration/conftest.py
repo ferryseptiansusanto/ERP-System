@@ -10,6 +10,7 @@ the server cannot be reached the tests skip instead of failing.
 from __future__ import annotations
 
 import os
+import socket
 import sys
 from contextlib import contextmanager
 from pathlib import Path
@@ -36,6 +37,22 @@ def _urls():
     return base.set(database="postgres"), test_url
 
 
+def _ensure_reachable(url) -> None:
+    """Skip quickly when the PostgreSQL host is offline.
+
+    ``psycopg`` can wait for the OS connect timeout on an unreachable LAN host,
+    which makes pytest look hung. A short TCP probe turns that into a normal
+    ``skip`` before any SQLAlchemy connection is attempted.
+    """
+    host = url.host or "localhost"
+    port = url.port or 5432
+    try:
+        with socket.create_connection((host, port), timeout=3):
+            return
+    except OSError as exc:
+        pytest.skip(f"database uji tidak tersedia: {host}:{port} ({exc})")
+
+
 @pytest.fixture(scope="session")
 def test_database() -> Iterator["object"]:
     """Create the test database, migrate it, and drop it afterwards."""
@@ -44,7 +61,12 @@ def test_database() -> Iterator["object"]:
     from sqlalchemy import create_engine, text
 
     maintenance_url, test_url = _urls()
-    maintenance = create_engine(maintenance_url, isolation_level="AUTOCOMMIT")
+    _ensure_reachable(maintenance_url)
+    maintenance = create_engine(
+        maintenance_url,
+        isolation_level="AUTOCOMMIT",
+        connect_args={"connect_timeout": 5},
+    )
     try:
         with maintenance.connect() as conn:
             conn.execute(text(f'DROP DATABASE IF EXISTS "{test_url.database}" WITH (FORCE)'))
@@ -70,10 +92,22 @@ def test_database() -> Iterator["object"]:
             os.environ.pop("DATABASE_URL", None)
         else:
             os.environ["DATABASE_URL"] = previous
-        maintenance = create_engine(maintenance_url, isolation_level="AUTOCOMMIT")
-        with maintenance.connect() as conn:
-            conn.execute(text(f'DROP DATABASE IF EXISTS "{test_url.database}" WITH (FORCE)'))
-        maintenance.dispose()
+        try:
+            maintenance = create_engine(
+                maintenance_url,
+                isolation_level="AUTOCOMMIT",
+                connect_args={"connect_timeout": 5},
+            )
+            with maintenance.connect() as conn:
+                conn.execute(
+                    text(
+                        f'DROP DATABASE IF EXISTS "{test_url.database}" '
+                        "WITH (FORCE)"
+                    )
+                )
+            maintenance.dispose()
+        except Exception:  # noqa: BLE001 - the server may still be unavailable
+            pass
 
 
 @pytest.fixture

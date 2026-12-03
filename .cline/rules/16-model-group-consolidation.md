@@ -1,3 +1,6 @@
+---
+disabled: true
+---
 # 16 — Model: Group, Ownership, Intercompany, Consolidation
 
 File ini mendefinisikan **model ideal** untuk entitas grup, kepemilikan,

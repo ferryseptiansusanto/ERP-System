@@ -26,18 +26,17 @@ from sqlalchemy import select
 
 from core.access_scope import AccessScope
 from core.base_logic import BaseLogic
-from core.context import (
-    AppContext,
+from core.context import AppContext, context_manager
+from model.accounting import JournalEntry
+from model.auth import User
+from model.company import Branch, Company
+from modules.identity.context_service import (
     activate_context,
-    context_manager,
     load_saved_context,
     record_context_switch,
     resolve_context,
     save_context_preference,
 )
-from model.accounting import JournalEntry
-from model.auth import User
-from model.company import Branch, Company
 
 
 # ----------------------------------------------------------------------
@@ -566,7 +565,7 @@ def test_audit_records_the_reason():
 def test_activate_context_publishes_and_audits_once(monkeypatch):
     recorded = []
     monkeypatch.setattr(
-        "core.context.record_context_switch",
+        "modules.identity.context_service.record_context_switch",
         lambda previous, current, session=None, reason="switch": recorded.append(
             (previous, current, reason)
         ),

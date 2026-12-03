@@ -46,6 +46,16 @@ ALLOWED_CONTEXT_PARAMS = {
         "shell aplikasi: mengubah pilihan lokasi menjadi context yang "
         "dipublikasikan ke context_manager"
     ),
+    "identity/identity_service.py": (
+        "resolusi izin: company_id adalah konteks yang DIVALIDASI "
+        "(_is_company_member mewajibkan membership, holding admin dikecualikan), "
+        "bukan scope yang diterima dari form"
+    ),
+    "identity/context_service.py": (
+        "resolver konteks: entity_id/branch_id/group_id adalah target yang "
+        "DIVALIDASI terhadap baris akses user sebelum dipublikasikan "
+        "(user_can_access_*), bukan scope yang diterima dari form"
+    ),
 }
 
 

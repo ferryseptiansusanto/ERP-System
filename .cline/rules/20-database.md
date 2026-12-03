@@ -1,3 +1,6 @@
+---
+disabled: true
+---
 # 20 — Database: SQLAlchemy 2.0, Sessions, Scoping, and Alembic
 
 ## Locked technical decisions
@@ -233,6 +236,9 @@ query = scope.apply(query, Model) if scope is not None else query
 - `core/module_catalog.py` is the single source of truth for module ids and
   actions. Adding a module means adding a `ModulePermissionSpec` there.
 - Resolve permissions against the active entity / branch / group context.
+- Resolusi izin ber-DB ada di `modules/identity/identity_service.py`, bukan di
+  `core/`; `core/permissions.py` hanya berisi `DENY_PRECEDENCE`,
+  `EffectivePermissions`, dan `combine_permissions`.
 
 ## Alembic workflow
 

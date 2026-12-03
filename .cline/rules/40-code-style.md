@@ -1,6 +1,3 @@
----
-disabled: true
----
 # 40 — Code Style and Error Handling
 
 ## Language

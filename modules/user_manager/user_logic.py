@@ -11,7 +11,6 @@ from sqlalchemy.orm import Session, joinedload
 from core.base_logic import BaseLogic
 from core.database import get_db_session
 from core.security import hash_password
-from core.seed import seed_default_roles, seed_permissions
 from model.models import (
     Branch,
     Company,
@@ -26,6 +25,7 @@ from model.models import (
     UserCompanyAccess,
     UserPermissionOverride,
 )
+from modules.identity.identity_service import seed_default_roles, seed_permissions
 from modules.user_manager.user_state import (
     AssignmentData,
     AssignmentInput,
